@@ -1,0 +1,49 @@
+=== Backlog ===
+[S2-01] Integrate external AQI API with provider abstraction
+[S2-02] Handle missing, stale data and API failures
+[S2-03] Guest access without account
+[S2-04] Location selection (36 predefined locations by division)
+[S2-05] Dashboard: current AQI, category, pollutants, timestamp
+[S2-06] Registration, login, logout with salted password hashing
+[S2-07] Health profile management (7 profiles)
+[S2-08] Statistical baseline forecast (24 hours)
+[S2-09] Save preferred locations
+[S2-10] Sprint 2 review and retrospective
+[S3-01] Collect historical AQI data and prepare ML dataset
+[S3-02] Train and validate ML forecast model
+[S3-03] Automatic forecast method selector with source label
+[S3-04] Forecast view (24-hour chart/timeline)
+[S3-05] General AQI health advisory (Bangla and English)
+[S3-06] Profile-adjusted health advice
+[S3-07] Safe-time planner
+[S3-08] Exposure diary CRUD
+[S3-09] Weekly and daily exposure summaries
+[S3-10] Bangla/English language switch
+[S3-11] Historical AQI chart
+[S3-12] Module integration
+[S4-01] Delete account and personal records
+[S4-02] Unit tests: AQI, forecast and history modules
+[S4-03] Unit tests: auth, profile, diary and database
+[S4-04] Unit tests: advisory, planner, language and UI logic
+[S4-05] Integration and system testing (TC-01 to TC-16)
+[S4-06] Usability testing
+[S4-07] Regression testing and bug fixes
+[S4-08] Documentation, README and final report
+[S4-09] Demonstration and delivery
+[OPT-01] (Optional) Admin panel to manage advice and thresholds
+
+=== Sprint Backlog ===
+[S1-01] Refine requirements and build product backlog
+[S1-02] Set up GitHub repo and Git workflow
+[S1-03] Design system architecture and class structure
+[S1-04] Create SQLite schema and DatabaseRepository
+[S1-05] Build GUI foundation (PySide6 main window and navigation)
+[S1-06] Create wireframes and clickable prototype
+[S1-07] Sprint 1 planning, review and retrospective
+
+=== In Progress ===
+
+=== Review/Testing ===
+
+=== Done ===
+
