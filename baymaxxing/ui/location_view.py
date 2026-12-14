@@ -1,0 +1,2 @@
+class LocationView:
+    pass
