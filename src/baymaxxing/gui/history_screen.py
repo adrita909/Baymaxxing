@@ -97,7 +97,9 @@ class HistoryScreen(QWidget):
             self._load_stored()
             self._render()
 
-    def set_language(self, language: str) -> None:
+    def set_language(self, language: str, translator=None) -> None:
+        if translator is not None:
+            self._translator = translator
         self.language = normalize_language(language)
         self._render()
 
@@ -152,8 +154,7 @@ class HistoryScreen(QWidget):
             [ForecastPoint(r.time, r.aqi) for r in self._records])
         self.table.setRowCount(len(self._records))
         for row, record in enumerate(reversed(self._records)):
-            category = t.text(
-                f"category.{_CATEGORY_KEYS[category_for(record.aqi)]}", lang)
+            category = t.category_text(category_for(record.aqi), lang)
             self.table.setItem(row, 0, QTableWidgetItem(format_time(record.time)))
             self.table.setItem(row, 1, QTableWidgetItem(str(record.aqi)))
             self.table.setItem(row, 2, QTableWidgetItem(category))

@@ -34,25 +34,28 @@ from ..services.translator import Translator, normalize_language
 class DeleteAccountDialog(QDialog):
     """Confirmation dialog that requires the account password."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, translator: Translator | None = None,
+                 language: str = "en"):
         super().__init__(parent)
-        self.setWindowTitle("Delete account")
+        t = translator or Translator()
+        lang = normalize_language(language)
+        self.setWindowTitle(t.text("settings.delete_title", lang))
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(
-            "This permanently deletes your account, health profile, "
-            "exposure diary and saved locations.\n"
-            "This cannot be undone. Enter your password to confirm."
-        ))
+        body_label = QLabel(t.text("settings.delete_body", lang))
+        body_label.setWordWrap(True)
+        layout.addWidget(body_label)
         self.password_edit = QLineEdit()
         self.password_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.password_edit.setPlaceholderText("Password")
+        self.password_edit.setPlaceholderText(t.text("login.password", lang))
         layout.addWidget(self.password_edit)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel
             | QDialogButtonBox.StandardButton.Ok
         )
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(
+            t.text("common.cancel", lang))
         ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        ok_button.setText("Delete account")
+        ok_button.setText(t.text("settings.delete_title", lang))
         ok_button.setObjectName("dangerButton")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -79,6 +82,7 @@ class SettingsScreen(QWidget):
         self._auth = auth_service
         self._on_account_deleted = on_account_deleted
         self._on_login_required = on_login_required
+        self._message: tuple[str, object, bool] | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -118,6 +122,7 @@ class SettingsScreen(QWidget):
         card = QFrame()
         card.setObjectName("card")
         form = QFormLayout(card)
+        self._form = form
         self.account_label = QLabel("")
         form.addRow("Account", self.account_label)
         self.login_button = QPushButton("Log in")
@@ -128,13 +133,12 @@ class SettingsScreen(QWidget):
         self.delete_button.clicked.connect(self._confirm_delete)
         form.addRow("", self.delete_button)
         layout.addWidget(card)
-        note = QLabel(
+        self.note_label = QLabel(
             "Deleting your account permanently removes your health "
             "profile, exposure diary and saved locations. "
-            "Public AQI data is not personal and stays."
-        )
-        note.setWordWrap(True)
-        layout.addWidget(note)
+            "Public AQI data is not personal and stays.")
+        self.note_label.setWordWrap(True)
+        layout.addWidget(self.note_label)
         layout.addStretch(1)
         self.set_language(self._language)
         self.refresh()
@@ -143,12 +147,19 @@ class SettingsScreen(QWidget):
     def language(self) -> str:
         return self._language
 
+    def _t(self, key: str, **values) -> str:
+        return self._translator.text(key, self._language, **values)
+
     def _choose_language(self, language: str) -> None:
         self.set_language(language)
+        self._show_key("settings.saved")
         self.language_changed.emit(self._language)
 
-    def set_language(self, language: str) -> None:
+    def set_language(self, language: str,
+                     translator: Translator | None = None) -> None:
         """Update language texts/selection without emitting."""
+        if translator is not None:
+            self._translator = translator
         self._language = normalize_language(language)
         t, lang = self._translator, self._language
         self.heading_label.setText(t.text("settings.title", lang))
@@ -158,18 +169,40 @@ class SettingsScreen(QWidget):
         self.bangla_button.setText(t.text("settings.bangla", lang))
         self.english_button.setChecked(lang == "en")
         self.bangla_button.setChecked(lang == "bn")
+        label = self._form.labelForField(self.account_label)
+        if label is not None:
+            label.setText(self._t("settings.account"))
+        self.login_button.setText(self._t("settings.log_in"))
+        self.delete_button.setText(self._t("settings.delete_button"))
+        self.note_label.setText(self._t("settings.delete_note"))
+        self.refresh()
+        if self._message is not None:
+            self._render_message()
 
-    def _show(self, text: str, is_error: bool = False) -> None:
+    def _show(self, text: str, is_error: bool = False,
+              remember: bool = True) -> None:
+        if remember:
+            self._message = ("", text, is_error)
         self.message_label.setText(text)
         self.message_label.setProperty("error", is_error)
         self.message_label.style().unpolish(self.message_label)
         self.message_label.style().polish(self.message_label)
         self.message_label.show()
 
+    def _show_key(self, key: str, is_error: bool = False, **values) -> None:
+        self._message = (key, values, is_error)
+        self._render_message()
+
+    def _render_message(self) -> None:
+        key, values, is_error = self._message
+        text = (self._t(key, **values) if key else
+                self._translator.error_text(str(values), self._language))
+        self._show(text, is_error=is_error, remember=False)
+
     def refresh(self) -> None:
         user = self._auth.current_user
         if user is None:
-            self.account_label.setText("You are browsing as a guest.")
+            self.account_label.setText(self._t("settings.guest_account"))
             self.login_button.show()
             self.delete_button.hide()
         else:
@@ -185,7 +218,7 @@ class SettingsScreen(QWidget):
         """Delete after password check; False (with message) on failure."""
         user = self._auth.current_user
         if user is None:
-            self._show("Please log in first.", is_error=True)
+            self._show_key("settings.login_first", is_error=True)
             return False
         try:
             self._auth.delete_account(user, password)
@@ -193,12 +226,12 @@ class SettingsScreen(QWidget):
             self._show(str(error), is_error=True)
             return False
         self.refresh()
-        self._show("Your account and personal records have been deleted.")
+        self._show_key("settings.deleted")
         if self._on_account_deleted is not None:
             self._on_account_deleted()
         return True
 
     def _confirm_delete(self) -> None:
-        dialog = DeleteAccountDialog(self)
+        dialog = DeleteAccountDialog(self, self._translator, self._language)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.delete_account(dialog.password())

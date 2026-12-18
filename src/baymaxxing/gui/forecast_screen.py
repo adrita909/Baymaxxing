@@ -254,7 +254,9 @@ class ForecastScreen(QWidget):
     def forecast(self) -> Forecast | None:
         return self._forecast
 
-    def set_language(self, language: str) -> None:
+    def set_language(self, language: str, translator=None) -> None:
+        if translator is not None:
+            self._translator = translator
         self._language = normalize_language(language)
         t = self._translator
         lang = self._language
@@ -294,7 +296,7 @@ class ForecastScreen(QWidget):
         self.chart.set_points(points)
         self.table.setRowCount(len(points))
         for row, point in enumerate(points):
-            category = t.text(f"category.{_CATEGORY_KEYS[category_for(point.aqi)]}", lang)
+            category = t.category_text(category_for(point.aqi), lang)
             for column, value in enumerate(
                 (format_time(point.time), str(point.aqi), category)
             ):
@@ -310,7 +312,8 @@ class ForecastScreen(QWidget):
                          time=format_time(self._forecast.created_at))
             )
             self.method_label.setText(
-                f"{t.text('common.method', lang)}: {self._forecast.method}"
+                f"{t.text('common.method', lang)}: "
+                f"{t.method_text(self._forecast.method, lang)}"
             )
         elif self._loaded_once:
             self.status_label.setText(t.text("forecast.unavailable", lang))

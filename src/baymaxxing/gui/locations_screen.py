@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from ..services.auth_service import AuthService
 from ..services.location_service import LocationError, LocationService
+from ..services.translator import Translator, normalize_language
 
 
 class LocationsScreen(QWidget):
@@ -38,13 +39,17 @@ class LocationsScreen(QWidget):
         self._auth = auth_service
         self._on_login_required = on_login_required
         self._on_location_selected = on_location_selected
+        self._translator = Translator()
+        self._language = "en"
+        # (key, values, is_error) or ("", raw_text, is_error)
+        self._message: tuple[str, object, bool] | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
         layout.setSpacing(12)
-        heading = QLabel("Locations")
-        heading.setObjectName("screenTitle")
-        layout.addWidget(heading)
+        self.heading_label = QLabel("Locations")
+        self.heading_label.setObjectName("screenTitle")
+        layout.addWidget(self.heading_label)
 
         self.message_label = QLabel("")
         self.message_label.setObjectName("messageLabel")
@@ -57,7 +62,8 @@ class LocationsScreen(QWidget):
         all_card = QFrame()
         all_card.setObjectName("card")
         all_layout = QVBoxLayout(all_card)
-        all_layout.addWidget(QLabel("<b>All locations by division</b>"))
+        self.all_label = QLabel("<b>All locations by division</b>")
+        all_layout.addWidget(self.all_label)
         self.location_list = QListWidget()
         all_layout.addWidget(self.location_list)
         self.save_button = QPushButton("Save selected location")
@@ -68,7 +74,8 @@ class LocationsScreen(QWidget):
         saved_card = QFrame()
         saved_card.setObjectName("card")
         saved_layout = QVBoxLayout(saved_card)
-        saved_layout.addWidget(QLabel("<b>Saved locations</b>"))
+        self.saved_label = QLabel("<b>Saved locations</b>")
+        saved_layout.addWidget(self.saved_label)
         self.saved_list = QListWidget()
         saved_layout.addWidget(self.saved_list)
         self.remove_button = QPushButton("Remove selected saved location")
@@ -88,12 +95,51 @@ class LocationsScreen(QWidget):
         if location_id is not None:
             self._on_location_selected(location_id)
 
-    def _show(self, text: str, is_error: bool = False) -> None:
+    def _t(self, key: str, **values) -> str:
+        return self._translator.text(key, self._language, **values)
+
+    def set_language(self, language: str, translator=None) -> None:
+        """S3-10: translate heading/buttons/lists/message in place,
+        keeping the current selections."""
+        if translator is not None:
+            self._translator = translator
+        self._language = normalize_language(language)
+        self.heading_label.setText(self._t("nav.locations"))
+        self.all_label.setText(self._t("locations.all_by_division"))
+        self.saved_label.setText(self._t("locations.saved_title"))
+        self.save_button.setText(self._t("locations.save_button"))
+        self.remove_button.setText(self._t("locations.remove_button"))
+        selected = (self._selected_id(self.location_list),
+                    self._selected_id(self.saved_list))
+        self.refresh()
+        for widget, location_id in zip(
+                (self.location_list, self.saved_list), selected):
+            for row in range(widget.count()):
+                if widget.item(row).data(Qt.ItemDataRole.UserRole) == location_id:
+                    widget.setCurrentRow(row)
+                    break
+        if self._message is not None:
+            self._render_message()
+
+    def _render_message(self) -> None:
+        key, values, is_error = self._message
+        text = (self._t(key, **values) if key else
+                self._translator.error_text(str(values), self._language))
+        self._show(text, is_error=is_error, remember=False)
+
+    def _show(self, text: str, is_error: bool = False,
+              remember: bool = True) -> None:
+        if remember:
+            self._message = ("", text, is_error)
         self.message_label.setText(text)
         self.message_label.setProperty("error", is_error)
         self.message_label.style().unpolish(self.message_label)
         self.message_label.style().polish(self.message_label)
         self.message_label.show()
+
+    def _show_key(self, key: str, is_error: bool = False, **values) -> None:
+        self._message = (key, values, is_error)
+        self._render_message()
 
     @staticmethod
     def _selected_id(list_widget: QListWidget) -> int | None:
@@ -118,12 +164,12 @@ class LocationsScreen(QWidget):
         self.saved_list.clear()
         user = self._auth.current_user
         if user is None:
-            self.saved_list.addItem("Log in to save preferred locations.")
+            self.saved_list.addItem(self._t("locations.login_to_save"))
             self.remove_button.setEnabled(False)
             return
         saved = self._locations.saved_for(user)
         if not saved:
-            self.saved_list.addItem("No saved locations yet.")
+            self.saved_list.addItem(self._t("locations.none_saved"))
         for location in saved:
             item = QListWidgetItem(f"{location.name} ({location.division})")
             item.setData(Qt.ItemDataRole.UserRole, location.location_id)
@@ -131,7 +177,7 @@ class LocationsScreen(QWidget):
         self.remove_button.setEnabled(bool(saved))
 
     def _prompt_login(self) -> None:
-        self._show("Please log in to save preferred locations.", is_error=True)
+        self._show_key("locations.login_prompt", is_error=True)
         if self._on_login_required is not None:
             self._on_login_required()
 
@@ -141,7 +187,7 @@ class LocationsScreen(QWidget):
             return
         location_id = self._selected_id(self.location_list)
         if location_id is None:
-            self._show("Select a location first.", is_error=True)
+            self._show_key("locations.select_first", is_error=True)
             return
         try:
             location = self._locations.save(self._auth.current_user, location_id)
@@ -149,7 +195,7 @@ class LocationsScreen(QWidget):
             self._show(str(error), is_error=True)
             return
         self.refresh()
-        self._show(f"Saved {location.name} to your preferred locations.")
+        self._show_key("locations.saved_message", name=location.name)
 
     def _do_remove(self) -> None:
         if self._auth.current_user is None:
@@ -157,7 +203,7 @@ class LocationsScreen(QWidget):
             return
         location_id = self._selected_id(self.saved_list)
         if location_id is None:
-            self._show("Select a saved location first.", is_error=True)
+            self._show_key("locations.select_saved_first", is_error=True)
             return
         try:
             location = self._locations.unsave(self._auth.current_user, location_id)
@@ -165,4 +211,4 @@ class LocationsScreen(QWidget):
             self._show(str(error), is_error=True)
             return
         self.refresh()
-        self._show(f"Removed {location.name} from your saved locations.")
+        self._show_key("locations.removed_message", name=location.name)

@@ -143,7 +143,8 @@ def test_session_admin_feature_gate():
 def make_window(tmp_path):
     repo = DatabaseRepository(str(tmp_path / "gui.db"))
     repo.initialise_schema()
-    return MainWindow(auth_service=AuthService(repo)), repo
+    return MainWindow(auth_service=AuthService(repo),
+                      language="en", language_store={}), repo
 
 
 def test_gui_admin_sees_panel_and_can_save(tmp_path, monkeypatch):

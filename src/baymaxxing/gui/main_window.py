@@ -74,6 +74,11 @@ class MainWindow(QMainWindow):
             self._repository.initialise_schema()
             auth_service = AuthService(self._repository)
         self.auth_service = auth_service
+        if language is None and auth_service.current_user is not None:
+            # A returning user's saved account language wins over the
+            # device preference (users.language was previously ignored).
+            self.language = normalize_language(
+                auth_service.current_user.language)
         repository = auth_service.repository
         repository.initialise_schema()
         self.profile_service = ProfileService(repository)
@@ -129,6 +134,7 @@ class MainWindow(QMainWindow):
             language=self.language,
         )
         self.settings_screen.language_changed.connect(self.set_language)
+        self.advisory_screen.language_changed.connect(self.set_language)
         # S3-03: automatic method selector (ML -> provider ->
         # statistical) unless a provider was injected for tests.
         if forecast_provider is None:
@@ -190,6 +196,12 @@ class MainWindow(QMainWindow):
         else:
             self._settings.setValue("language", self.language)
             self._settings.sync()
+        user = self.auth_service.current_user
+        if user is not None:
+            # Keep the account preference in step with the device one.
+            user.language = self.language
+            self.auth_service.repository.set_language(
+                user.user_id, self.language)
 
     def set_language(self, language: str, persist: bool = True) -> None:
         """Apply Bangla/English to supported UI text and save the choice."""
@@ -197,6 +209,7 @@ class MainWindow(QMainWindow):
         if persist:
             self._save_language()
         t, lang = self.translator, self.language
+        self.setWindowTitle(t.text("main.window_title", lang))
         self.lang_button.setText("বাংলা" if lang == "en" else "EN")
         self.lang_button.setToolTip(t.text("settings.language", lang))
         for row, spec in enumerate(SCREENS):
@@ -208,16 +221,17 @@ class MainWindow(QMainWindow):
             item = self.sidebar.item(row)
             if item is not None:
                 item.setText(label)
-        self.settings_screen.set_language(lang)
-        self.advisory_screen.set_language(lang)
-        self.admin_screen.set_language(lang)
-        self.forecast_screen.set_language(lang)
-        self.planner_screen.set_language(lang)
-        self.history_screen.set_language(lang)
-        for screen in (self.dashboard_screen, self.diary_screen,
-                       self.summary_screen, self.profile_screen):
+        for screen in (self.dashboard_screen, self.locations_screen,
+                       self.login_page, self.forecast_screen,
+                       self.advisory_screen, self.planner_screen,
+                       self.history_screen, self.diary_screen,
+                       self.summary_screen, self.profile_screen,
+                       self.settings_screen, self.admin_screen):
             screen.set_language(lang, self.translator)
-        self._refresh_session_ui()
+        # Screens re-render their own dynamic content above; a full
+        # session refresh here would clobber in-progress edits
+        # (advisory AQI/profile, diary form, admin rule text).
+        self._refresh_session_ui(refresh_screens=False)
 
     def _toggle_language(self) -> None:
         self.set_language("bn" if self.language == "en" else "en")
@@ -284,8 +298,9 @@ class MainWindow(QMainWindow):
         elif key == "admin" and not self._is_admin():
             # OPT-01: registered is not enough; admin role required.
             QMessageBox.warning(
-                self, "Admin Panel",
-                "Only admin accounts can open the admin panel.")
+                self,
+                self.translator.text("nav.admin", self.language),
+                self.translator.text("main.admin_only_body", self.language))
             key = "dashboard"
             spec = self._specs[key]
         row = self._index_by_key[key]
@@ -347,14 +362,23 @@ class MainWindow(QMainWindow):
                 and self.session.user.role is Role.ADMIN) or \
             self.admin_service.is_admin(self.auth_service.current_user)
 
-    def _auth_succeeded(self, user):
+    def _auth_succeeded(self, user, apply_saved_language: bool = False):
         self.login_page.show_error("")
         self.login_page.password.clear()
         self.login_page.confirm.clear()
+        if apply_saved_language:
+            # Login: restore the language saved on the account.
+            if normalize_language(user.language) != self.language:
+                self.set_language(user.language)
+        else:
+            # Register: the new account adopts the current language.
+            self._save_language()
         self.session.login(self._session_user(user))
         target, self._pending_key = self._pending_key or "dashboard", None
         self.navigate_to(target)
-        self.statusBar().showMessage(f"Logged in as {user.name}", 5000)
+        self.statusBar().showMessage(
+            self.translator.text("common.logged_in_as", self.language,
+                                 name=user.name), 5000)
 
     def _do_login(self, email: str, password: str):
         try:
@@ -363,7 +387,7 @@ class MainWindow(QMainWindow):
             self.login_page.password.clear()
             self.login_page.show_error(str(error))
             return
-        self._auth_succeeded(user)
+        self._auth_succeeded(user, apply_saved_language=True)
 
     def _do_register(self, name: str, email: str, password: str):
         # Confirm-password match is checked in LoginPage before emitting.
@@ -384,7 +408,7 @@ class MainWindow(QMainWindow):
         self.session.logout()
         self.navigate_to("dashboard")
         self.statusBar().showMessage(
-            "Your account and personal records have been deleted.", 5000)
+            self.translator.text("settings.deleted", self.language), 5000)
 
     def _prompt_login_for_locations(self):
         self._pending_key = "locations"
@@ -409,9 +433,11 @@ class MainWindow(QMainWindow):
         else:
             self.navigate_to("login")
 
-    def _refresh_session_ui(self):
-        self.user_label.setText(self.session.display_name)
+    def _refresh_session_ui(self, refresh_screens: bool = True):
         t, lang = self.translator, self.language
+        self.user_label.setText(
+            self.session.display_name if self.session.is_registered
+            else t.text("common.guest", lang))
         if self.session.is_registered:
             self.login_button.setText(t.text("common.logout", lang))
             self.statusBar().showMessage(
@@ -419,7 +445,7 @@ class MainWindow(QMainWindow):
         else:
             self.login_button.setText(t.text("common.login", lang))
             self.statusBar().showMessage(t.text("common.guest_mode", lang))
-        if hasattr(self, "profile_screen"):
+        if refresh_screens and hasattr(self, "profile_screen"):
             self.profile_screen.refresh()
             self.locations_screen.refresh()
             self.advisory_screen.refresh()

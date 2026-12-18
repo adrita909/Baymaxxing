@@ -63,7 +63,10 @@ def test_continue_as_guest_returns_to_dashboard():
 def make_window():
     repo = DatabaseRepository(":memory:")
     repo.initialise_schema()
-    return MainWindow(auth_service=AuthService(repo))
+    # In-memory language store: the advisory language combo now syncs
+    # app-wide and persists, so tests must not share real QSettings.
+    return MainWindow(auth_service=AuthService(repo),
+                      language="en", language_store={})
 
 
 def register_via_page(w, name="Rawnak", email="r@example.com", password="passw0rd"):
