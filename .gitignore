@@ -6,4 +6,4 @@ __pycache__/
 venv/
 *.db
 .idea/
-.vscode/
+.vscode/*.db
