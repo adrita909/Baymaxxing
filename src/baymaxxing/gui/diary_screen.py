@@ -43,6 +43,7 @@ class DiaryScreen(QWidget):
         self._translator = Translator()
         self._language = "en"
         self._message: tuple[str, object, bool] | None = None
+        self._location_chosen = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -55,6 +56,7 @@ class DiaryScreen(QWidget):
         self.message_label = QLabel("")
         self.message_label.setObjectName("messageLabel")
         self.message_label.setWordWrap(True)
+        self.message_label.setText('')
         self.message_label.hide()
         layout.addWidget(self.message_label)
 
@@ -106,6 +108,8 @@ class DiaryScreen(QWidget):
         row.addWidget(self.edit_button)
         row.addWidget(self.delete_button)
         layout.addLayout(row)
+        self.location_combo.activated.connect(
+            lambda _i: setattr(self, '_location_chosen', True))
 
     def _t(self, key: str, **values) -> str:
         return self._translator.text(key, self._language, **values)
@@ -170,9 +174,20 @@ class DiaryScreen(QWidget):
         if self._message is not None:
             self._render_message()
 
+    def reset_transient(self) -> None:
+        self._reset_form()
+        self._message = None
+        self.message_label.setText('')
+        self.message_label.hide()
+        self._location_chosen = False
+        self.activity_combo.setCurrentIndex(0)
+
     def refresh(self) -> None:
         self.date_edit.setMaximumDate(QDate.currentDate())
-        chosen_location = self.location_combo.currentData()
+        selected = self._selected_record()
+        chosen_location = (self.location_combo.currentData()
+                           if self._location_chosen or self._editing_id
+                           else None)
         self.location_combo.clear()
         location_names = {}
         for location in self._locations.all_locations():
@@ -211,6 +226,8 @@ class DiaryScreen(QWidget):
                 aqi=aqi))
             item.setData(Qt.ItemDataRole.UserRole, record.record_id)
             self.record_list.addItem(item)
+            if selected is not None and record.record_id == selected.record_id:
+                self.record_list.setCurrentItem(item)
 
     def _reset_form(self) -> None:
         self._editing_id = None

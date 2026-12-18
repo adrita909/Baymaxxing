@@ -29,7 +29,7 @@ from .advisory_service import (
     DEFAULT_THRESHOLDS,
     default_advice_rule,
 )
-from .profile_service import coerce_profile_type
+from .profile_service import ProfileError, coerce_profile_type
 
 ADMIN_EMAILS_ENV = "BAYMAXXING_ADMIN_EMAILS"
 MAX_MESSAGE_LENGTH = 500
@@ -86,7 +86,10 @@ class AdminService:
     def set_threshold(self, user: User | None,
                       profile_type: ProfileType | str, warning_aqi: int) -> None:
         self.require_admin(user)
-        profile_type = coerce_profile_type(profile_type)
+        try:
+            profile_type = coerce_profile_type(profile_type)
+        except ProfileError:
+            raise AdminError("Unknown health profile.") from None
         if (isinstance(warning_aqi, bool)
                 or not isinstance(warning_aqi, int)
                 or not 0 <= warning_aqi <= 500):
@@ -112,9 +115,15 @@ class AdminService:
         self.require_admin(user)
         if aqi_category not in ADVICE_CATEGORIES:
             raise AdminError(f"Unknown AQI category: {aqi_category}")
-        profile_type = coerce_profile_type(profile_type)
-        message_en = (message_en or "").strip()
-        message_bn = (message_bn or "").strip()
+        try:
+            profile_type = coerce_profile_type(profile_type)
+        except ProfileError:
+            raise AdminError("Unknown health profile.") from None
+        if not isinstance(message_en, str) or not isinstance(message_bn, str):
+            raise AdminError(
+                "Advice text must not be empty in English or Bangla.")
+        message_en = message_en.strip()
+        message_bn = message_bn.strip()
         if not message_en or not message_bn:
             raise AdminError(
                 "Advice text must not be empty in English or Bangla.")

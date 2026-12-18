@@ -181,12 +181,23 @@ class LoginPage(QWidget):
         if self.register_tab.isChecked():
             if self.password.text() != self.confirm.text():
                 self._error = ("login.passwords_mismatch", "")
+                self.clear_passwords()
                 self._render_error()
                 return
             self.register_requested.emit(
                 self.name.text(), self.email.text(), self.password.text())
         else:
             self.login_requested.emit(self.email.text(), self.password.text())
+
+    def clear_passwords(self) -> None:
+        self.password.clear()
+        self.confirm.clear()
+
+    def clear_all(self) -> None:
+        self.name.clear()
+        self.email.clear()
+        self.clear_passwords()
+        self.show_error("")
 
     def show_error(self, message: str) -> None:
         self._error = ("", message)

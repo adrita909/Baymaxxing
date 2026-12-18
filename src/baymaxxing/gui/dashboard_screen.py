@@ -12,6 +12,9 @@ Tests inject a fake AQIService.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QComboBox,
@@ -162,6 +165,10 @@ class DashboardScreen(QWidget):
 
         S3-06: lets the advisory screen start from the dashboard value.
         """
+        selected = self.selected_location()
+        if selected is None or self._last_location is None \
+                or selected.location_id != self._last_location.location_id:
+            return None
         return self._current_aqi
 
     def selected_location(self) -> Location | None:
@@ -200,13 +207,18 @@ class DashboardScreen(QWidget):
             QTimer.singleShot(0, self.refresh)
 
     def refresh_if_stale(self) -> None:
-        """Refetch only if already shown and the selection changed."""
+        """Refetch if selection changed or reading is >3h old."""
         location = self.selected_location()
-        if (
-            self._shown_once
-            and location is not None
-            and location.location_id != self._loaded_location_id
-        ):
+        if not self._shown_once or location is None:
+            return
+        record = self._last_result.record if self._last_result else None
+        aged = False
+        if record is not None:
+            moment = record.time
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            aged = datetime.now(timezone.utc) - moment > timedelta(hours=3)
+        if location.location_id != self._loaded_location_id or aged:
             self.refresh()
 
 
@@ -269,7 +281,11 @@ class DashboardScreen(QWidget):
                 "—" if value is None else f"{value:g} {UNIT}"
             )
         if record is not None:
-            stamp = record.time.strftime("%Y-%m-%d %H:%M UTC")
+            moment = record.time
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            stamp = moment.astimezone(
+                ZoneInfo("Asia/Dhaka")).strftime("%Y-%m-%d %H:%M")
             self.timestamp_label.setText(
                 self._t("dashboard.last_updated", time=stamp))
         else:

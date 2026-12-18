@@ -10,7 +10,7 @@ guarantee safe air.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from ..domain.models import Forecast, ForecastPoint
@@ -90,7 +90,8 @@ class SafeTimePlanner:
     def _clean_points(forecast: Forecast | None) -> list[ForecastPoint]:
         if forecast is None or not forecast.points:
             return []
-        valid = [p for p in forecast.points if p.aqi is not None and p.aqi >= 0]
+        valid = [replace(p, aqi=min(p.aqi, 500)) for p in forecast.points
+                 if p.aqi is not None and p.aqi >= 0]
         # De-duplicate by timestamp (keep first) and sort chronologically.
         seen: dict[datetime, ForecastPoint] = {}
         for point in sorted(valid, key=lambda p: p.time):

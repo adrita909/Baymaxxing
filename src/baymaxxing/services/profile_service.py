@@ -60,7 +60,11 @@ class ProfileService:
     ) -> HealthProfile:
         require_user(user)
         profile_type = coerce_profile_type(profile_type)
-        self._repository.set_profile(user.user_id, profile_type)
+        try:
+            self._repository.set_profile(user.user_id, profile_type)
+        except Exception:
+            raise ProfileError(
+                "Please log in to use your health profile.") from None
         return HealthProfile(user.user_id, profile_type)
 
     def delete_profile(self, user: User) -> bool:

@@ -92,6 +92,8 @@ class MainWindow(QMainWindow):
         self.admin_service = AdminService(repository)  # OPT-01
         self.diary_service = ExposureDiaryService(repository)
         self._pending_key = None  # private screen a guest asked for
+        self._guest_language = self.language
+        self._session_user_id = None
         self._index_by_key = {}
         self._specs = {}
 
@@ -154,6 +156,8 @@ class MainWindow(QMainWindow):
             forecast_provider=forecast_provider)
         self.forecast_screen.forecast_loaded.connect(
             self.planner_screen.set_forecast)
+        self.planner_screen.forecast_loaded.connect(
+            self.forecast_screen.set_forecast)
         # S3-11: historical AQI chart for the selected location.
         self.history_screen = HistoryScreen(
             self.translator, self.language, repository,
@@ -171,6 +175,12 @@ class MainWindow(QMainWindow):
         self.session.subscribe(lambda _s: self._refresh_session_ui())
         if self.auth_service.current_user is not None and self.session.is_guest:
             self.session.login(self._session_user(self.auth_service.current_user))
+        elif self.session.is_registered and (
+                self.auth_service.current_user is None
+                or self.auth_service.current_user.user_id
+                != self.session.user.user_id):
+            # Injected mismatched session/auth must not grant access.
+            self.session.logout()
         self.set_language(self.language, persist=False)
         self._refresh_session_ui()
         self.navigate_to("dashboard")
@@ -190,24 +200,27 @@ class MainWindow(QMainWindow):
             return str(self._language_store.get("language", "en"))
         return str(self._settings.value("language", "en"))
 
-    def _save_language(self) -> None:
-        if self._language_store is not None:
-            self._language_store["language"] = self.language
-        else:
-            self._settings.setValue("language", self.language)
-            self._settings.sync()
+    def _save_language(self, device: bool = True) -> None:
+        if device:
+            if self._language_store is not None:
+                self._language_store["language"] = self.language
+            else:
+                self._settings.setValue("language", self.language)
+                self._settings.sync()
+            if self.auth_service.current_user is None:
+                self._guest_language = self.language
         user = self.auth_service.current_user
         if user is not None:
-            # Keep the account preference in step with the device one.
             user.language = self.language
             self.auth_service.repository.set_language(
                 user.user_id, self.language)
 
-    def set_language(self, language: str, persist: bool = True) -> None:
+    def set_language(self, language: str, persist: bool = True,
+                     device: bool = True) -> None:
         """Apply Bangla/English to supported UI text and save the choice."""
         self.language = normalize_language(language)
         if persist:
-            self._save_language()
+            self._save_language(device=device)
         t, lang = self.translator, self.language
         self.setWindowTitle(t.text("main.window_title", lang))
         self.lang_button.setText("বাংলা" if lang == "en" else "EN")
@@ -293,6 +306,10 @@ class MainWindow(QMainWindow):
     def navigate_to(self, key: str):
         """Single entry point for navigation - screens/controllers call this."""
         spec = self._specs[key]
+        # Navigating to a public screen abandons a pending private
+        # redirect (guest changed their mind instead of logging in).
+        if key != "login" and not spec.requires_login:
+            self._pending_key = None
         # S2-03 / FR-01: private screens are for registered users only
         if spec.requires_login and not self.session.is_registered:
             self._pending_key = key
@@ -354,9 +371,12 @@ class MainWindow(QMainWindow):
         elif key == "planner":
             self.planner_screen.set_location(
                 self.dashboard_screen.selected_location())
-            if self.forecast_screen.forecast is not None:
-                self.planner_screen.set_forecast(
-                    self.forecast_screen.forecast)
+            self.forecast_screen.set_location(
+                self.dashboard_screen.selected_location())
+            forecast = self.forecast_screen.forecast
+            if forecast is not None and forecast.location_id == \
+                    self.planner_screen.location.location_id:
+                self.planner_screen.set_forecast(forecast)
 
     # ---- auth (S2-06) wired into the S2-03 session ------------------------
     def _session_user(self, user) -> CurrentUser:
@@ -376,7 +396,9 @@ class MainWindow(QMainWindow):
         if apply_saved_language:
             # Login: restore the language saved on the account.
             if normalize_language(user.language) != self.language:
-                self.set_language(user.language)
+                # Account language applies, but must not overwrite the
+                # guest/device preference restored on logout.
+                self.set_language(user.language, device=False)
         else:
             # Register: the new account adopts the current language.
             self._save_language()
@@ -401,6 +423,7 @@ class MainWindow(QMainWindow):
         try:
             user = self.auth_service.register(name, email, password)
         except AuthError as error:
+            self.login_page.clear_passwords()
             self.login_page.show_error(str(error))
             return
         self._auth_succeeded(user)
@@ -412,7 +435,9 @@ class MainWindow(QMainWindow):
     def _account_deleted(self):
         # S4-01: account gone -> back to guest mode on the dashboard.
         self._pending_key = None
+        self.login_page.clear_all()
         self.session.logout()
+        self._restore_guest_language()
         self.navigate_to("dashboard")
         self.statusBar().showMessage(
             self.translator.text("settings.deleted", self.language), 5000)
@@ -422,17 +447,25 @@ class MainWindow(QMainWindow):
         self.navigate_to("login")
 
     # ---- session / guest handling (S2-03) --------------------------------
+    def _restore_guest_language(self):
+        if self.language != self._guest_language:
+            self.set_language(self._guest_language, persist=False)
+
     def _continue_as_guest(self):
         self.auth_service.logout()
         self._pending_key = None
+        self.login_page.clear_passwords()
         self.session.continue_as_guest()
+        self._restore_guest_language()
         self.navigate_to("dashboard")
 
     def _on_login_button(self):
         if self.session.is_registered:      # shown as "Logout" when logged in
             self.auth_service.logout()
             self._pending_key = None
+            self.login_page.clear_passwords()
             self.session.logout()
+            self._restore_guest_language()
             if self._specs[self.current_key()].requires_login:
                 self.navigate_to("dashboard")
             else:
@@ -452,6 +485,17 @@ class MainWindow(QMainWindow):
         else:
             self.login_button.setText(t.text("common.login", lang))
             self.statusBar().showMessage(t.text("common.guest_mode", lang))
+        user_id = (self.auth_service.current_user.user_id
+                   if self.auth_service.current_user else None)
+        if refresh_screens and hasattr(self, "profile_screen") \
+                and user_id != self._session_user_id:
+            # User changed: no form/message/draft state may leak.
+            for screen in (self.diary_screen, self.profile_screen,
+                           self.locations_screen, self.settings_screen,
+                           self.admin_screen, self.advisory_screen):
+                screen.reset_transient()
+        if refresh_screens:
+            self._session_user_id = user_id
         if refresh_screens and hasattr(self, "profile_screen"):
             self.profile_screen.refresh()
             self.locations_screen.refresh()

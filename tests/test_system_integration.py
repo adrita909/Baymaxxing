@@ -395,10 +395,11 @@ def test_s4_07_selector_falls_through_on_unexpected_error():
 
 # S4-07 regression: planner clears windows when location changes
 def test_s4_07_planner_clears_windows_on_location_change():
-    forecast = Forecast(1, NOW, "statistical", [
-        ForecastPoint(NOW + timedelta(hours=i), 90 + i) for i in range(24)])
-    window, repo = make_window(forecast_provider=lambda _loc: forecast)
+    window, repo = make_window()
     locations = LocationService(repo).all_locations()
+    start = datetime.now(timezone.utc)
+    forecast = Forecast(locations[0].location_id, start, "statistical", [
+        ForecastPoint(start + timedelta(hours=i), 90 + i) for i in range(24)])
     window.navigate_to("planner")
     window.planner_screen.set_location(locations[0])
     window.planner_screen.set_forecast(forecast)

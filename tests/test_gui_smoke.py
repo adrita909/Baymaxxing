@@ -22,9 +22,13 @@ def test_window_opens_on_dashboard():
 
 
 def test_every_screen_is_reachable():
-    session = Session()
-    session.login(CurrentUser(user_id=1, name="Test", role=Role.ADMIN))  # private screens need login; admin panel (OPT-01) needs the admin role
-    w = MainWindow(session)
+    repo = DatabaseRepository(":memory:")
+    repo.initialise_schema()
+    auth = AuthService(repo)
+    user = auth.register("Test", "test@example.com", "pass1234", "pass1234")
+    repo._execute("UPDATE users SET role='admin' WHERE user_id=?", (user.user_id,))
+    auth.login("test@example.com", "pass1234")
+    w = MainWindow(auth_service=auth, language_store={})
     for spec in SCREENS:
         w.navigate_to(spec.key)
         assert w.current_key() == spec.key
@@ -189,6 +193,7 @@ def test_advisory_guest_general_then_saved_profile_applies():
 def test_advisory_starts_from_dashboard_aqi():
     w = make_window()
     w.dashboard_screen._current_aqi = 175  # as if a reading had loaded
+    w.dashboard_screen._last_location = w.dashboard_screen.selected_location()
     w.navigate_to("advisory")
     assert w.advisory_screen.aqi_spin.value() == 175
     assert "dashboard" in w.advisory_screen.source_label.text()

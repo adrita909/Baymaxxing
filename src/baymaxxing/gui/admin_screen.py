@@ -40,6 +40,7 @@ class AdminScreen(QWidget):
         self._translator = Translator()
         # (key, values) for the status line; ("", raw) for service errors
         self._status: tuple[str, object] = ("", "")
+        self._dirty = False
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(32, 28, 32, 28)
@@ -124,7 +125,15 @@ class AdminScreen(QWidget):
 
         self.category_combo.currentIndexChanged.connect(self._load_rule)
         self.profile_combo.currentIndexChanged.connect(self._load_rule)
+        for spin in self.threshold_spins.values():
+            spin.valueChanged.connect(
+                lambda _v: setattr(self, "_dirty", True))
+        self.message_en_edit.textChanged.connect(
+            lambda: setattr(self, "_dirty", True))
+        self.message_bn_edit.textChanged.connect(
+            lambda: setattr(self, "_dirty", True))
         self.refresh()
+        self._dirty = False
 
     # -- helpers ---------------------------------------------------------------
     def _user(self):
@@ -184,6 +193,12 @@ class AdminScreen(QWidget):
         self.reset_button.setText(self._t("admin.reset"))
         self._render_status()
 
+    def reset_transient(self) -> None:
+        self._dirty = False
+        self._status = ("", "")
+        self.message_en_edit.clear()
+        self.message_bn_edit.clear()
+
     def refresh(self) -> None:
         user = self._user()
         if not self._admin.is_admin(user):
@@ -197,9 +212,10 @@ class AdminScreen(QWidget):
         except AdminError as error:
             self._set_status(raw=str(error))
             return
-        for profile_type, spin in self.threshold_spins.items():
-            spin.setValue(thresholds[profile_type])
-        self._load_rule()
+        if not self._dirty:
+            for profile_type, spin in self.threshold_spins.items():
+                spin.setValue(thresholds[profile_type])
+            self._load_rule()
 
     def _load_rule(self) -> None:
         if not self._admin.is_admin(self._user()):
@@ -211,6 +227,7 @@ class AdminScreen(QWidget):
                     and rule.profile_type is profile_type):
                 self.message_en_edit.setPlainText(rule.message_en)
                 self.message_bn_edit.setPlainText(rule.message_bn)
+                self._dirty = False
                 return
 
     # -- actions (service re-checks the role every time) -----------------------
@@ -222,6 +239,7 @@ class AdminScreen(QWidget):
         except AdminError as error:
             self._set_status(raw=str(error))
             return
+        self._dirty = False
         self._set_status("admin.thresholds_saved")
 
     def _save_rule(self) -> None:
@@ -234,6 +252,7 @@ class AdminScreen(QWidget):
         except AdminError as error:
             self._set_status(raw=str(error))
             return
+        self._dirty = False
         self._set_status("admin.rule_saved")
 
     def _reset_defaults(self) -> None:
@@ -242,5 +261,6 @@ class AdminScreen(QWidget):
         except AdminError as error:
             self._set_status(raw=str(error))
             return
+        self._dirty = False
         self.refresh()
         self._set_status("admin.reset_done")

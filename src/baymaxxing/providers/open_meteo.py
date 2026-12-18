@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -37,11 +38,27 @@ def default_http_get(url: str, timeout: float = 10.0) -> dict:
 
 
 def _number(value) -> float | None:
-    return None if value is None else float(value)
+    """Provider numbers must be real JSON numbers (not bool/str/list)."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ProviderError("malformed provider payload")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ProviderError("malformed provider payload")
+    return number
 
 
 def _parse_time(text: str) -> datetime:
-    return datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+    if not isinstance(text, str):
+        raise ProviderError("malformed provider payload")
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        raise ProviderError("malformed provider payload") from None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
 
 
 def _has_data(record: AQIRecord) -> bool:
@@ -50,7 +67,12 @@ def _has_data(record: AQIRecord) -> bool:
 
 
 def _record(location_id: int, time_text: str, values: dict) -> AQIRecord:
+    if not isinstance(values, dict):
+        raise ProviderError("malformed provider payload")
     aqi = _number(values.get("us_aqi"))
+    if aqi is not None:
+        # App domain is 0-500 everywhere (advisory/diary/admin).
+        aqi = min(max(aqi, 0.0), 500.0)
     return AQIRecord(
         location_id=location_id,
         time=_parse_time(time_text),
@@ -85,11 +107,18 @@ class OpenMeteoProvider(AQIProvider):
 
     def _hourly(self, location: Location, data: dict) -> list[AQIRecord]:
         hourly = data.get("hourly") or {}
+        if not isinstance(hourly, dict):
+            raise ProviderError("malformed provider payload")
+        times = hourly.get("time") or []
+        if not isinstance(times, list):
+            raise ProviderError("malformed provider payload")
         records = []
-        for index, time_text in enumerate(hourly.get("time", [])):
+        for index, time_text in enumerate(times):
             values = {}
             for name in VARIABLES:
                 series = hourly.get(name) or []
+                if not isinstance(series, list):
+                    raise ProviderError("malformed provider payload")
                 values[name] = series[index] if index < len(series) else None
             records.append(_record(location.location_id, time_text, values))
         return records
@@ -97,7 +126,7 @@ class OpenMeteoProvider(AQIProvider):
     def fetch_current(self, location: Location) -> AQIRecord:
         data = self._request(location, current=",".join(VARIABLES))
         block = data.get("current")
-        if not block or "time" not in block:
+        if not isinstance(block, dict) or not block or "time" not in block:
             raise ProviderError("No current data returned")
         record = _record(location.location_id, block["time"], block)
         if not _has_data(record):

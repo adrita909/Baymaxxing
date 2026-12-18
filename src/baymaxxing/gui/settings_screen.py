@@ -116,6 +116,7 @@ class SettingsScreen(QWidget):
         self.message_label = QLabel("")
         self.message_label.setObjectName("messageLabel")
         self.message_label.setWordWrap(True)
+        self.message_label.setText('')
         self.message_label.hide()
         layout.addWidget(self.message_label)
 
@@ -198,6 +199,11 @@ class SettingsScreen(QWidget):
         text = (self._t(key, **values) if key else
                 self._translator.error_text(str(values), self._language))
         self._show(text, is_error=is_error, remember=False)
+
+    def reset_transient(self) -> None:
+        self._message = None
+        self.message_label.setText('')
+        self.message_label.hide()
 
     def refresh(self) -> None:
         user = self._auth.current_user

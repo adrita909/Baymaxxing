@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -34,7 +35,7 @@ class AQIService:
 
     def get_current(self, location: Location) -> AQIResult:
         try:
-            record = self._clean(self._fetch(location))
+            record = self._fetch(location)
         except ProviderError as error:
             log.warning("AQI fetch failed for %s: %s", location.name, error)
             return self._fallback(location)
@@ -48,24 +49,49 @@ class AQIService:
         last: ProviderError | None = None
         for attempt in range(self._retries + 1):
             try:
-                return self._provider.fetch_current(location)
+                return self._clean(self._provider.fetch_current(location),
+                                   location)
             except ProviderError as error:
                 last = error
                 if attempt < self._retries:
                     time.sleep(self._backoff * 2 ** attempt)
         raise last
 
-    @staticmethod
-    def _clean(record: AQIRecord) -> AQIRecord:
+    def _clean(self, record: AQIRecord,
+               location: Location | None = None) -> AQIRecord:
         if not isinstance(record, AQIRecord):
             raise ProviderError("invalid response")
-        if record.aqi is not None and not 0 <= record.aqi <= 1000:
-            raise ProviderError("invalid aqi value")
-        cleaned = {
-            name: None if getattr(record, name) is None or getattr(record, name) < 0 else getattr(record, name)
-            for name in POLLUTANT_FIELDS
-        }
-        cleaned_record = replace(record, **cleaned)
+        if location is not None and record.location_id != location.location_id:
+            raise ProviderError("response for wrong location")
+        moment = record.time
+        if not isinstance(moment, datetime):
+            raise ProviderError("invalid timestamp")
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        # A reading from the future is a provider/clock error, never
+        # FRESH, and must not poison the cache as "latest".
+        if moment > self._clock():
+            raise ProviderError("future-dated response")
+        aqi = record.aqi
+        if aqi is not None:
+            if isinstance(aqi, bool) or not isinstance(aqi, (int, float)) \
+                    or not math.isfinite(aqi) or aqi < 0:
+                raise ProviderError("invalid aqi value")
+            if aqi > 500:
+                raise ValueError('AQI out of range')
+            aqi = round(aqi)
+        cleaned = {}
+        for name in POLLUTANT_FIELDS:
+            value = getattr(record, name)
+            if value is None or isinstance(value, bool) \
+                    or not isinstance(value, (int, float)) \
+                    or not math.isfinite(value) or value < 0:
+                cleaned[name] = None
+            else:
+                cleaned[name] = float(value)
+        cleaned_record = replace(record, time=moment, aqi=aqi, **cleaned)
+        if cleaned_record == record:
+            cleaned_record = record
         if cleaned_record.aqi is None and all(value is None for value in cleaned.values()):
             raise ProviderError("no usable values")
         return cleaned_record
@@ -86,6 +112,11 @@ class AQIService:
         except Exception:
             log.exception("Cache read failed")
             record = None
+        if record is not None:
+            try:
+                record = self._clean(record, location)
+            except ProviderError:
+                record = None
         if record is None:
             return AQIResult(DataStatus.UNAVAILABLE, message_key="aqi.unavailable")
         return AQIResult(

@@ -23,6 +23,11 @@ def _require_user(user: User | None) -> User:
     return user
 
 
+def _valid_id(value) -> bool:
+    return (isinstance(value, int) and not isinstance(value, bool)
+            and 0 < value <= 2**63 - 1)
+
+
 def _coerce_date(value: date | datetime | str) -> date:
     if isinstance(value, datetime):
         value = value.date()
@@ -64,7 +69,8 @@ class ExposureDiaryService:
         ):
             raise DiaryError("Duration must be between 1 and 1440 minutes.")
         record.activity = _coerce_activity(record.activity)
-        if self._repository.get_location(record.location_id) is None:
+        if not _valid_id(record.location_id) or \
+                self._repository.get_location(record.location_id) is None:
             raise DiaryError("Please choose a location from the list.")
         if record.aqi_ref is not None:
             if (
@@ -75,8 +81,10 @@ class ExposureDiaryService:
                 raise DiaryError("AQI reference must be between 0 and 500.")
         else:
             latest = self._repository.latest_reading(record.location_id)
-            if latest is not None and latest.aqi is not None:
-                record.aqi_ref = latest.aqi
+            if latest is not None and latest.aqi is not None \
+                    and latest.aqi >= 0:
+                # Auto-reference obeys the same 0-500 domain as manual.
+                record.aqi_ref = min(latest.aqi, 500)
         return record
 
     # -- CRUD -------------------------------------------------------------------
@@ -84,11 +92,15 @@ class ExposureDiaryService:
         _require_user(user)
         record = self._validated(user, record)
         record.record_id = None
-        return self._repository.add_exposure(record)
+        try:
+            return self._repository.add_exposure(record)
+        except Exception:
+            raise DiaryError(
+                "Please log in to use your exposure diary.") from None
 
     def update(self, user: User, record: ExposureRecord) -> ExposureRecord:
         _require_user(user)
-        if record.record_id is None:
+        if not _valid_id(record.record_id):
             raise DiaryError("Choose a diary record to edit.")
         record = self._validated(user, record)
         if not self._repository.update_exposure(record):
@@ -97,7 +109,8 @@ class ExposureDiaryService:
 
     def delete(self, user: User, record_id: int) -> None:
         _require_user(user)
-        if not self._repository.delete_exposure(user.user_id, record_id):
+        if not _valid_id(record_id) or \
+                not self._repository.delete_exposure(user.user_id, record_id):
             raise DiaryError("That diary record was not found.")
 
     def list(
@@ -109,6 +122,8 @@ class ExposureDiaryService:
         _require_user(user)
         # Parse-check bounds without the no-future rule: listing a
         # future range simply returns nothing.
+        start = start.date() if isinstance(start, datetime) else start
+        end = end.date() if isinstance(end, datetime) else end
         for bound in (start, end):
             if bound is not None and not isinstance(bound, date):
                 raise DiaryError("Please enter a valid date (YYYY-MM-DD).")

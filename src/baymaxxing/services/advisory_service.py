@@ -225,6 +225,18 @@ class HealthAdvisoryService:
         lines.append(_DISCLAIMER[language])
         return "\n".join(lines)
 
+    def general_guidance(self, aqi: int, language: str = "en"):
+        """S3-05 guidance honouring an admin-edited General rule."""
+        result = general_advisory(aqi, language)
+        if self._repository is not None:
+            rule = self._repository.get_advice_rule(
+                category_for(_validate_aqi(aqi)), ProfileType.GENERAL)
+            if rule is not None:
+                from dataclasses import replace
+                bn = str(language).lower().startswith("bn")
+                result = replace(result, advice=rule[1] if bn else rule[0])
+        return result
+
 
 # S3-05: general (not profile-specific) guidance with local context.
 # One entry per AQI band: (tips EN, tips BN).
