@@ -1,9 +1,9 @@
-"""S3-06: Health Advisory screen with profile-adjusted advice.
+"""S3-05 general guidance and S3-06 profile-adjusted advice screen.
 
 Works for guests (General profile). Logged-in users start from their
 saved health profile (S2-07); anyone can pick a different profile or
-switch the advice between English and Bangla. This is the advisory
-toggle only, not the full S3-05/S3-10 language work. When the
+switch the advice between English and Bangla. The global S3-10
+language switch also sets this screen's language via set_language(). When the
 dashboard has already loaded a current AQI it is used as the starting
 value; the value stays editable and no fetch is triggered here.
 """
@@ -23,9 +23,14 @@ from PySide6.QtWidgets import (
 from typing import Callable
 
 from ..domain.models import ProfileType
-from ..services.advisory_service import AdvisoryError, HealthAdvisoryService
+from ..services.advisory_service import (
+    AdvisoryError,
+    HealthAdvisoryService,
+    general_advisory,
+)
 from ..services.auth_service import AuthService
 from ..services.profile_service import PROFILE_LABELS, ProfileService
+from ..services.translator import Translator, normalize_language
 
 
 class AdvisoryScreen(QWidget):
@@ -46,9 +51,10 @@ class AdvisoryScreen(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
         layout.setSpacing(12)
-        heading = QLabel("Health Advisory")
-        heading.setObjectName("screenTitle")
-        layout.addWidget(heading)
+        self._translator = Translator()
+        self.heading_label = QLabel("Health Advisory")
+        self.heading_label.setObjectName("screenTitle")
+        layout.addWidget(self.heading_label)
 
         card = QFrame()
         card.setObjectName("card")
@@ -77,8 +83,27 @@ class AdvisoryScreen(QWidget):
         self.advice_label.setObjectName("card")
         self.advice_label.setWordWrap(True)
         layout.addWidget(self.advice_label)
+        # S3-05: general guidance for everyone, below profile advice.
+        self.general_title_label = QLabel("General guidance")
+        self.general_title_label.setObjectName("screenTitle")
+        layout.addWidget(self.general_title_label)
+        self.general_label = QLabel("")
+        self.general_label.setObjectName("card")
+        self.general_label.setWordWrap(True)
+        layout.addWidget(self.general_label)
         layout.addStretch(1)
         self.refresh()
+
+    def set_language(self, language: str) -> None:
+        """S3-10: follow the app-wide Bangla/English choice."""
+        lang = normalize_language(language)
+        index = self.language_combo.findData(lang)
+        if index >= 0:
+            self.language_combo.setCurrentIndex(index)
+        self.heading_label.setText(self._translator.text("advisory.title", lang))
+        self.general_title_label.setText(
+            self._translator.text("advisory.general_title", lang))
+        self._do_advise()
 
     def refresh(self) -> None:
         current_aqi = self._aqi_provider() if self._aqi_provider else None
@@ -107,3 +132,14 @@ class AdvisoryScreen(QWidget):
         except AdvisoryError as error:
             text = str(error)
         self.advice_label.setText(text)
+        # S3-05 general guidance follows the same language choice.
+        language = self.language_combo.currentData()
+        try:
+            general = general_advisory(self.aqi_spin.value(), language)
+            lines = [f"AQI {general.aqi} - {general.category}",
+                     general.advice]
+            lines.extend(f"- {tip}" for tip in general.tips)
+            lines.append(general.disclaimer)
+            self.general_label.setText("\n".join(lines))
+        except AdvisoryError as error:
+            self.general_label.setText(str(error))

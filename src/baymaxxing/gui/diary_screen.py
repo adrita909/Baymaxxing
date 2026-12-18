@@ -43,7 +43,8 @@ class DiaryScreen(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
         layout.setSpacing(12)
-        heading = QLabel("Exposure Diary")
+        self.heading_label = QLabel("Exposure Diary")
+        heading = self.heading_label
         heading.setObjectName("screenTitle")
         layout.addWidget(heading)
 
@@ -106,6 +107,12 @@ class DiaryScreen(QWidget):
         self.message_label.style().unpolish(self.message_label)
         self.message_label.style().polish(self.message_label)
         self.message_label.show()
+
+
+    def set_language(self, language: str, translator=None) -> None:
+        """S4-06 usability fix: heading follows Bangla/English choice."""
+        if translator is not None:
+            self.heading_label.setText(translator.text("nav.diary", language))
 
     def refresh(self) -> None:
         self.date_edit.setMaximumDate(QDate.currentDate())

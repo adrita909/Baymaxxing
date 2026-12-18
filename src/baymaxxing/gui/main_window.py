@@ -1,10 +1,23 @@
-"""Main window: header + sidebar navigation + stacked content area."""
+"""Main window: header + sidebar navigation + stacked content area.
+
+S3-10: Bangla/English language switch (header toggle + Settings),
+persisted with QSettings and applied to sidebar/header/advisory.
+"""
+from __future__ import annotations
+
+from typing import MutableMapping
+
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from ..data.repository import DatabaseRepository
 from ..providers.open_meteo import OpenMeteoProvider
+from ..forecasting.external import ExternalForecastStrategy
+from ..forecasting.ml import MLForecastStrategy
+from ..forecasting.statistical import StatisticalForecastStrategy
+from ..services.forecast_service import ForecastService
 from ..services.advisory_service import HealthAdvisoryService
 from ..services.aqi_service import AQIService
 from ..services.auth_service import AuthError, AuthService
@@ -12,9 +25,13 @@ from ..services.diary_service import ExposureDiaryService
 from ..services.location_service import LocationService
 from ..services.profile_service import ProfileService
 from ..services.session import CurrentUser, Session
+from ..services.translator import Translator, normalize_language
 from .advisory_screen import AdvisoryScreen
 from .dashboard_screen import DashboardScreen
 from .diary_screen import DiaryScreen
+from .forecast_screen import ForecastProvider, ForecastScreen
+from .history_screen import HistoryScreen
+from .planner_screen import PlannerScreen
 from .locations_screen import LocationsScreen
 from .login_page import LoginPage
 from .profile_screen import ProfileScreen
@@ -28,7 +45,11 @@ class MainWindow(QMainWindow):
     def __init__(self, session: Session | None = None,
                  auth_service: AuthService | None = None,
                  db_path: str = "baymaxxing.db",
-                 aqi_service: AQIService | None = None):
+                 aqi_service: AQIService | None = None,
+                 language: str | None = None,
+                 language_store: MutableMapping | None = None,
+                 translator: Translator | None = None,
+                 forecast_provider: ForecastProvider | None = None):
         super().__init__()
         self.setWindowTitle("Baymaxxing - AQI Tracking, Prediction and Health Advisory")
         self.resize(1100, 700)
@@ -39,6 +60,12 @@ class MainWindow(QMainWindow):
         # session; AuthService (S2-06) owns the real account check and
         # the two are kept in sync on login/register/logout.
         self.session = session or Session()
+        # S3-10: persisted Bangla/English preference (injectable for tests).
+        self.translator = translator or Translator()
+        self._language_store = language_store
+        self._settings = None if language_store is not None else QSettings(
+            "Baymaxxing", "Baymaxxing")
+        self.language = normalize_language(language or self._load_language())
         self._repository = None
         if auth_service is None:
             self._repository = DatabaseRepository(db_path)
@@ -95,7 +122,33 @@ class MainWindow(QMainWindow):
             self.auth_service,
             on_account_deleted=self._account_deleted,
             on_login_required=self._prompt_login_for_settings,
+            translator=self.translator,
+            language=self.language,
         )
+        self.settings_screen.language_changed.connect(self.set_language)
+        # S3-03: automatic method selector (ML -> provider ->
+        # statistical) unless a provider was injected for tests.
+        if forecast_provider is None:
+            self.forecast_service = ForecastService([
+                MLForecastStrategy(repository),
+                ExternalForecastStrategy(OpenMeteoProvider()),
+                StatisticalForecastStrategy(repository),
+            ])
+            forecast_provider = self.forecast_service.forecast
+        # S3-04: forecast view; location follows the dashboard selection.
+        self.forecast_screen = ForecastScreen(
+            self.translator, self.language,
+            forecast_provider=forecast_provider)
+        # S3-07: safe-time planner sharing the forecast screen's data.
+        self.planner_screen = PlannerScreen(
+            self.translator, self.language,
+            forecast_provider=forecast_provider)
+        self.forecast_screen.forecast_loaded.connect(
+            self.planner_screen.set_forecast)
+        # S3-11: historical AQI chart for the selected location.
+        self.history_screen = HistoryScreen(
+            self.translator, self.language, repository,
+            provider=OpenMeteoProvider())
         self.locations_screen = LocationsScreen(
             self.location_service, self.auth_service,
             on_login_required=self._prompt_login_for_locations,
@@ -108,6 +161,7 @@ class MainWindow(QMainWindow):
         if self.auth_service.current_user is not None and self.session.is_guest:
             user = self.auth_service.current_user
             self.session.login(CurrentUser(user_id=user.user_id, name=user.name))
+        self.set_language(self.language, persist=False)
         self._refresh_session_ui()
         self.navigate_to("dashboard")
 
@@ -120,6 +174,49 @@ class MainWindow(QMainWindow):
     def current_user(self):
         return self.auth_service.current_user
 
+    # ---- language (S3-10 / FR-15) ---------------------------------------
+    def _load_language(self) -> str:
+        if self._language_store is not None:
+            return str(self._language_store.get("language", "en"))
+        return str(self._settings.value("language", "en"))
+
+    def _save_language(self) -> None:
+        if self._language_store is not None:
+            self._language_store["language"] = self.language
+        else:
+            self._settings.setValue("language", self.language)
+            self._settings.sync()
+
+    def set_language(self, language: str, persist: bool = True) -> None:
+        """Apply Bangla/English to supported UI text and save the choice."""
+        self.language = normalize_language(language)
+        if persist:
+            self._save_language()
+        t, lang = self.translator, self.language
+        self.lang_button.setText("বাংলা" if lang == "en" else "EN")
+        self.lang_button.setToolTip(t.text("settings.language", lang))
+        for row, spec in enumerate(SCREENS):
+            label = t.text(f"nav.{spec.key}", lang)
+            if label == f"nav.{spec.key}":
+                label = spec.title
+            if spec.requires_login:
+                label += "  " + t.text("nav.login_required_suffix", lang)
+            item = self.sidebar.item(row)
+            if item is not None:
+                item.setText(label)
+        self.settings_screen.set_language(lang)
+        self.advisory_screen.set_language(lang)
+        self.forecast_screen.set_language(lang)
+        self.planner_screen.set_language(lang)
+        self.history_screen.set_language(lang)
+        for screen in (self.dashboard_screen, self.diary_screen,
+                       self.summary_screen, self.profile_screen):
+            screen.set_language(lang, self.translator)
+        self._refresh_session_ui()
+
+    def _toggle_language(self) -> None:
+        self.set_language("bn" if self.language == "en" else "en")
+
     def _build_header(self) -> QWidget:
         header = QWidget()
         header.setObjectName("header")
@@ -131,8 +228,8 @@ class MainWindow(QMainWindow):
         row.addStretch(1)
         self.user_label = QLabel("Guest")
         self.user_label.setObjectName("userLabel")
-        self.lang_button = QPushButton("EN")  # real switch: S3-10
-        self.lang_button.setToolTip("Language switch (Bangla/English) - coming in Sprint 3")
+        self.lang_button = QPushButton("বাংলা")  # S3-10 language switch
+        self.lang_button.clicked.connect(self._toggle_language)
         self.login_button = QPushButton("Login")
         self.login_button.clicked.connect(self._on_login_button)
         row.addWidget(self.user_label)
@@ -150,6 +247,9 @@ class MainWindow(QMainWindow):
             "diary": self.diary_screen,          # S3-08
             "summary": self.summary_screen,      # S3-09
             "settings": self.settings_screen,    # S4-01
+            "forecast": self.forecast_screen,    # S3-04
+            "planner": self.planner_screen,      # S3-07
+            "history": self.history_screen,      # S3-11
         }
         for i, spec in enumerate(SCREENS):
             self._specs[spec.key] = spec
@@ -170,9 +270,9 @@ class MainWindow(QMainWindow):
         if spec.requires_login and not self.session.is_registered:
             self._pending_key = key
             QMessageBox.information(
-                self, "Login required",
-                "This feature is for registered users. Please log in or register.\n"
-                "You can keep using AQI, forecast, advice and planner as a guest.")
+                self,
+                self.translator.text("common.login_required_title", self.language),
+                self.translator.text("common.login_required_body", self.language))
             key = "login"
             spec = self._specs[key]
         row = self._index_by_key[key]
@@ -182,7 +282,9 @@ class MainWindow(QMainWindow):
         self.sidebar.blockSignals(False)
         self.stack.setCurrentIndex(row)
         self._refresh_screen(key)
-        self.statusBar().showMessage(spec.title, 3000)
+        label = self.translator.text(f"nav.{key}", self.language)
+        self.statusBar().showMessage(
+            spec.title if label == f"nav.{key}" else label, 3000)
 
     def current_key(self) -> str:
         return SCREENS[self.stack.currentIndex()].key
@@ -206,6 +308,18 @@ class MainWindow(QMainWindow):
             self.summary_screen.refresh()
         elif key == "settings":
             self.settings_screen.refresh()
+        elif key == "forecast":
+            self.forecast_screen.set_location(
+                self.dashboard_screen.selected_location())
+        elif key == "history":
+            self.history_screen.set_location(
+                self.dashboard_screen.selected_location())
+        elif key == "planner":
+            self.planner_screen.set_location(
+                self.dashboard_screen.selected_location())
+            if self.forecast_screen.forecast is not None:
+                self.planner_screen.set_forecast(
+                    self.forecast_screen.forecast)
 
     # ---- auth (S2-06) wired into the S2-03 session ------------------------
     def _auth_succeeded(self, user):
@@ -272,12 +386,14 @@ class MainWindow(QMainWindow):
 
     def _refresh_session_ui(self):
         self.user_label.setText(self.session.display_name)
+        t, lang = self.translator, self.language
         if self.session.is_registered:
-            self.login_button.setText("Logout")
-            self.statusBar().showMessage(f"Logged in as {self.session.display_name}")
+            self.login_button.setText(t.text("common.logout", lang))
+            self.statusBar().showMessage(
+                t.text("common.logged_in_as", lang, name=self.session.display_name))
         else:
-            self.login_button.setText("Login")
-            self.statusBar().showMessage("Guest mode - AQI data not loaded yet")
+            self.login_button.setText(t.text("common.login", lang))
+            self.statusBar().showMessage(t.text("common.guest_mode", lang))
         if hasattr(self, "profile_screen"):
             self.profile_screen.refresh()
             self.locations_screen.refresh()
