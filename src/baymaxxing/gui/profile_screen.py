@@ -30,7 +30,8 @@ class ProfileScreen(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
         layout.setSpacing(12)
-        heading = QLabel("Health Profile")
+        self.heading_label = QLabel("Health Profile")
+        heading = self.heading_label
         heading.setObjectName("screenTitle")
         layout.addWidget(heading)
 
@@ -68,6 +69,12 @@ class ProfileScreen(QWidget):
         self.message_label.style().unpolish(self.message_label)
         self.message_label.style().polish(self.message_label)
         self.message_label.show()
+
+
+    def set_language(self, language: str, translator=None) -> None:
+        """S4-06 usability fix: heading follows Bangla/English choice."""
+        if translator is not None:
+            self.heading_label.setText(translator.text("nav.profile", language))
 
     def refresh(self) -> None:
         user = self._auth.current_user
