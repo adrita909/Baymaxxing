@@ -25,6 +25,7 @@ from ..services.translator import Translator, normalize_language
 from .advisory_screen import AdvisoryScreen
 from .dashboard_screen import DashboardScreen
 from .diary_screen import DiaryScreen
+from .forecast_screen import ForecastProvider, ForecastScreen
 from .locations_screen import LocationsScreen
 from .login_page import LoginPage
 from .profile_screen import ProfileScreen
@@ -41,7 +42,8 @@ class MainWindow(QMainWindow):
                  aqi_service: AQIService | None = None,
                  language: str | None = None,
                  language_store: MutableMapping | None = None,
-                 translator: Translator | None = None):
+                 translator: Translator | None = None,
+                 forecast_provider: ForecastProvider | None = None):
         super().__init__()
         self.setWindowTitle("Baymaxxing - AQI Tracking, Prediction and Health Advisory")
         self.resize(1100, 700)
@@ -118,6 +120,10 @@ class MainWindow(QMainWindow):
             language=self.language,
         )
         self.settings_screen.language_changed.connect(self.set_language)
+        # S3-04: forecast view; location follows the dashboard selection.
+        self.forecast_screen = ForecastScreen(
+            self.translator, self.language,
+            forecast_provider=forecast_provider)
         self.locations_screen = LocationsScreen(
             self.location_service, self.auth_service,
             on_login_required=self._prompt_login_for_locations,
@@ -175,6 +181,7 @@ class MainWindow(QMainWindow):
                 item.setText(label)
         self.settings_screen.set_language(lang)
         self.advisory_screen.set_language(lang)
+        self.forecast_screen.set_language(lang)
         self._refresh_session_ui()
 
     def _toggle_language(self) -> None:
@@ -210,6 +217,7 @@ class MainWindow(QMainWindow):
             "diary": self.diary_screen,          # S3-08
             "summary": self.summary_screen,      # S3-09
             "settings": self.settings_screen,    # S4-01
+            "forecast": self.forecast_screen,    # S3-04
         }
         for i, spec in enumerate(SCREENS):
             self._specs[spec.key] = spec
@@ -268,6 +276,9 @@ class MainWindow(QMainWindow):
             self.summary_screen.refresh()
         elif key == "settings":
             self.settings_screen.refresh()
+        elif key == "forecast":
+            self.forecast_screen.set_location(
+                self.dashboard_screen.selected_location())
 
     # ---- auth (S2-06) wired into the S2-03 session ------------------------
     def _auth_succeeded(self, user):
