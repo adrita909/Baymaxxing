@@ -7,26 +7,14 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from ..data.repository import DatabaseRepository
+from ..domain.aqi_category import CATEGORY_LIMITS, category_for
 from ..domain.models import AQIRecord, Location
 from ..providers.base import AQIProvider, ProviderError
 from .aqi_status import POLLUTANT_FIELDS, AQIResult, DataStatus, is_stale
 
+__all__ = ["AQIService", "CATEGORY_LIMITS", "category_for"]
+
 log = logging.getLogger(__name__)
-
-CATEGORY_LIMITS = (
-    (50, "Good"),
-    (100, "Moderate"),
-    (150, "Unhealthy for Sensitive Groups"),
-    (200, "Unhealthy"),
-    (300, "Very Unhealthy"),
-)
-
-
-def category_for(aqi: int) -> str:
-    for limit, name in CATEGORY_LIMITS:
-        if aqi <= limit:
-            return name
-    return "Hazardous"
 
 
 class AQIService:
