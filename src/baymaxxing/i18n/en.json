@@ -67,5 +67,6 @@
   "settings.saved": "Language saved.",
   "settings.other_note": "Saved locations and account deletion are handled by their own screens/cards.",
   "common.login_required_title": "Login required",
-  "common.login_required_body": "This feature is for registered users. Please log in or register.\nYou can keep using AQI, forecast, advice and planner as a guest."
+  "common.login_required_body": "This feature is for registered users. Please log in or register.\nYou can keep using AQI, forecast, advice and planner as a guest.",
+  "advisory.general_title": "General guidance"
 }
