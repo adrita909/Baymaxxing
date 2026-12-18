@@ -1,7 +1,7 @@
 """Login / Register page, styled like the S1-06 Figma screen (S2-03, S2-06).
 
 Has Login and Register tabs and a 'Continue as Guest' option.
-It only emits signals. The real login logic comes in S2-06.
+It only emits signals; MainWindow wires them to AuthService (S2-06).
 """
 from __future__ import annotations
 
@@ -140,6 +140,9 @@ class LoginPage(QWidget):
 
     def _submit(self) -> None:
         if self.register_tab.isChecked():
+            if self.password.text() != self.confirm.text():
+                self.show_error("Passwords do not match.")
+                return
             self.register_requested.emit(
                 self.name.text(), self.email.text(), self.password.text())
         else:
