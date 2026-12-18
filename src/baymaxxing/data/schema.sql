@@ -2,6 +2,8 @@ CREATE TABLE IF NOT EXISTS locations (
     location_id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     division TEXT NOT NULL,
+    latitude REAL,
+    longitude REAL,
     UNIQUE (name, division)
 );
 
