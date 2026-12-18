@@ -1,22 +1,25 @@
 """Main window: header + sidebar navigation + stacked content area."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QMainWindow, QPushButton, QStackedWidget,
-                               QVBoxLayout, QWidget)
+                               QMainWindow, QMessageBox, QPushButton,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
+from ..services.session import Session
+from .login_page import LoginPage
 from .screens import SCREENS, ScreenSpec
 from .styles import STYLESHEET
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, session: Session | None = None):
         super().__init__()
         self.setWindowTitle("Baymaxxing - AQI Tracking, Prediction and Health Advisory")
         self.resize(1100, 700)
         self.setMinimumSize(900, 600)
         self.setStyleSheet(STYLESHEET)
 
-        self.logged_in = False  # replaced by real auth in S2-06
+        # S2-03: the app always starts as a guest. Real login comes in S2-06.
+        self.session = session or Session()
         self._index_by_key = {}
         self._specs = {}
 
@@ -37,10 +40,19 @@ class MainWindow(QMainWindow):
         outer.addLayout(body, 1)
         self.setCentralWidget(root)
 
+        self.login_page = LoginPage()
+        self.login_page.guest_requested.connect(self._continue_as_guest)
+
         self._populate()
         self.sidebar.currentRowChanged.connect(self._on_row_changed)
-        self.statusBar().showMessage("Guest mode - AQI data not loaded yet")
+        self.session.subscribe(lambda _s: self._refresh_session_ui())
+        self._refresh_session_ui()
         self.navigate_to("dashboard")
+
+    @property
+    def logged_in(self) -> bool:
+        """Kept so older code that reads window.logged_in still works."""
+        return self.session.is_registered
 
     def _build_header(self) -> QWidget:
         header = QWidget()
@@ -54,7 +66,7 @@ class MainWindow(QMainWindow):
         self.lang_button = QPushButton("EN")  # real switch: S3-10
         self.lang_button.setToolTip("Language switch (Bangla/English) - coming in Sprint 3")
         self.login_button = QPushButton("Login")
-        self.login_button.clicked.connect(lambda: self.navigate_to("login"))
+        self.login_button.clicked.connect(self._on_login_button)
         row.addWidget(self.lang_button)
         row.addWidget(self.login_button)
         return header
@@ -65,11 +77,23 @@ class MainWindow(QMainWindow):
             self._index_by_key[spec.key] = i
             label = spec.title + ("  (login)" if spec.requires_login else "")
             self.sidebar.addItem(QListWidgetItem(label))
-            self.stack.addWidget(spec.build())
+            # The login screen uses the real LoginPage (S2-03); others use spec.build()
+            widget = self.login_page if spec.key == "login" else spec.build()
+            self.stack.addWidget(widget)
 
     def _on_row_changed(self, row: int):
-        if row >= 0:
-            self.stack.setCurrentIndex(row)
+        if row < 0:
+            return
+        spec = SCREENS[row]
+        # S2-03 / FR-01: private screens are for registered users only
+        if spec.requires_login and not self.session.is_registered:
+            QMessageBox.information(
+                self, "Login required",
+                "This feature is for registered users. Please log in or register.\n"
+                "You can keep using AQI, forecast, advice and planner as a guest.")
+            self.navigate_to("login")
+            return
+        self.stack.setCurrentIndex(row)
 
     def navigate_to(self, key: str):
         """Single entry point for navigation - screens/controllers call this."""
@@ -79,3 +103,23 @@ class MainWindow(QMainWindow):
 
     def current_key(self) -> str:
         return SCREENS[self.stack.currentIndex()].key
+
+    # ---- session / guest handling (S2-03) --------------------------------
+    def _continue_as_guest(self):
+        self.session.continue_as_guest()
+        self.navigate_to("dashboard")
+
+    def _on_login_button(self):
+        if self.session.is_registered:      # shown as "Logout" when logged in
+            self.session.logout()
+            self.navigate_to("dashboard")
+        else:
+            self.navigate_to("login")
+
+    def _refresh_session_ui(self):
+        if self.session.is_registered:
+            self.login_button.setText("Logout")
+            self.statusBar().showMessage(f"Logged in as {self.session.display_name}")
+        else:
+            self.login_button.setText("Login")
+            self.statusBar().showMessage("Guest mode - AQI data not loaded yet")
