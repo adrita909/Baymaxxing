@@ -124,6 +124,13 @@ class DatabaseRepository:
             return None
         return HealthProfile(user_id, ProfileType(rows[0]["profile_type"]))
 
+    def delete_profile(self, user_id: int) -> bool:
+        """S2-07: the health profile is voluntary, so it can be removed."""
+        cursor = self._execute(
+            "DELETE FROM health_profiles WHERE user_id = ?", (user_id,)
+        )
+        return cursor.rowcount == 1
+
     def add_location(
         self,
         name: str,
@@ -144,6 +151,12 @@ class DatabaseRepository:
     def list_locations(self) -> list[Location]:
         rows = self._query("SELECT * FROM locations ORDER BY division, name")
         return [_to_location(row) for row in rows]
+
+    def get_location(self, location_id: int) -> Location | None:
+        rows = self._query(
+            "SELECT * FROM locations WHERE location_id = ?", (location_id,)
+        )
+        return _to_location(rows[0]) if rows else None
 
     def locations_by_division(self) -> dict[str, list[Location]]:
         grouped: dict[str, list[Location]] = {}

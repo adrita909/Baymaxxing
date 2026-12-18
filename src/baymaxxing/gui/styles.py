@@ -9,4 +9,10 @@ QMainWindow, QWidget { font-size: 14px; }
 #sidebar::item:selected { background: #d6eaf2; color: #124b5f; font-weight: bold; }
 #screenTitle { font-size: 24px; font-weight: bold; color: #124b5f; }
 #card { background: white; border: 1px solid #d0d7dc; border-radius: 6px; padding: 12px; }
+#userLabel { color: white; margin-right: 8px; }
+#messageLabel { color: #1e7a34; font-weight: bold; }
+#messageLabel[error="true"] { color: #b3261e; }
+QComboBox { padding: 6px; border: 1px solid #d0d7dc; border-radius: 4px; }
+#card QPushButton { background: #1f6f8b; color: white; border: none;
+                    padding: 8px 18px; border-radius: 4px; }
 """
