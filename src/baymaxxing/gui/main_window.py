@@ -26,6 +26,7 @@ from .advisory_screen import AdvisoryScreen
 from .dashboard_screen import DashboardScreen
 from .diary_screen import DiaryScreen
 from .forecast_screen import ForecastProvider, ForecastScreen
+from .planner_screen import PlannerScreen
 from .locations_screen import LocationsScreen
 from .login_page import LoginPage
 from .profile_screen import ProfileScreen
@@ -124,6 +125,12 @@ class MainWindow(QMainWindow):
         self.forecast_screen = ForecastScreen(
             self.translator, self.language,
             forecast_provider=forecast_provider)
+        # S3-07: safe-time planner sharing the forecast screen's data.
+        self.planner_screen = PlannerScreen(
+            self.translator, self.language,
+            forecast_provider=forecast_provider)
+        self.forecast_screen.forecast_loaded.connect(
+            self.planner_screen.set_forecast)
         self.locations_screen = LocationsScreen(
             self.location_service, self.auth_service,
             on_login_required=self._prompt_login_for_locations,
@@ -182,6 +189,7 @@ class MainWindow(QMainWindow):
         self.settings_screen.set_language(lang)
         self.advisory_screen.set_language(lang)
         self.forecast_screen.set_language(lang)
+        self.planner_screen.set_language(lang)
         self._refresh_session_ui()
 
     def _toggle_language(self) -> None:
@@ -218,6 +226,7 @@ class MainWindow(QMainWindow):
             "summary": self.summary_screen,      # S3-09
             "settings": self.settings_screen,    # S4-01
             "forecast": self.forecast_screen,    # S3-04
+            "planner": self.planner_screen,      # S3-07
         }
         for i, spec in enumerate(SCREENS):
             self._specs[spec.key] = spec
@@ -279,6 +288,12 @@ class MainWindow(QMainWindow):
         elif key == "forecast":
             self.forecast_screen.set_location(
                 self.dashboard_screen.selected_location())
+        elif key == "planner":
+            self.planner_screen.set_location(
+                self.dashboard_screen.selected_location())
+            if self.forecast_screen.forecast is not None:
+                self.planner_screen.set_forecast(
+                    self.forecast_screen.forecast)
 
     # ---- auth (S2-06) wired into the S2-03 session ------------------------
     def _auth_succeeded(self, user):
