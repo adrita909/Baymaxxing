@@ -1,9 +1,15 @@
+from __future__ import annotations
+
 import logging
 import time
-from datetime import datetime
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime, timezone
 
-from .aqi_errors import AQIInvalidResponseError, AQINoDataError, AQIProviderError
-from .aqi_status import POLLUTANTS, AQIResult, DataStatus, is_stale
+from ..data.repository import DatabaseRepository
+from ..domain.models import AQIRecord, Location
+from ..providers.base import AQIProvider, ProviderError
+from .aqi_status import POLLUTANT_FIELDS, AQIResult, DataStatus, is_stale
 
 log = logging.getLogger(__name__)
 
@@ -16,7 +22,7 @@ CATEGORY_LIMITS = (
 )
 
 
-def category_for(aqi):
+def category_for(aqi: int) -> str:
     for limit, name in CATEGORY_LIMITS:
         if aqi <= limit:
             return name
@@ -24,86 +30,98 @@ def category_for(aqi):
 
 
 class AQIService:
-    def __init__(self, provider, repo, retries=2, backoff=1.0):
-        self.provider = provider
-        self.repo = repo
-        self.retries = retries
-        self.backoff = backoff
+    def __init__(
+        self,
+        provider: AQIProvider,
+        repository: DatabaseRepository,
+        retries: int = 2,
+        backoff: float = 1.0,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._provider = provider
+        self._repository = repository
+        self._retries = retries
+        self._backoff = backoff
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
-    def get_current(self, location):
+    def get_current(self, location: Location) -> AQIResult:
         try:
-            raw = self._fetch(location)
-            result = self._parse(raw)
-            self._store(location, result)
-            return result
-        except AQIProviderError as err:
-            log.warning("AQI fetch failed for %s: %s", location, err)
+            record = self._clean(self._fetch(location))
+        except ProviderError as error:
+            log.warning("AQI fetch failed for %s: %s", location.name, error)
+            return self._fallback(location)
         except Exception:
-            log.exception("Unexpected AQI error for %s", location)
-        return self._fallback(location)
+            log.exception("Unexpected AQI error for %s", location.name)
+            return self._fallback(location)
+        self._store(record)
+        return self._result(record)
 
-    def _fetch(self, location):
-        last = None
-        for attempt in range(self.retries + 1):
+    def _fetch(self, location: Location) -> AQIRecord:
+        last: ProviderError | None = None
+        for attempt in range(self._retries + 1):
             try:
-                return self.provider.fetch_current(location)
-            except AQINoDataError:
-                raise
-            except AQIProviderError as err:
-                last = err
-                if attempt < self.retries:
-                    time.sleep(self.backoff * 2 ** attempt)
+                return self._provider.fetch_current(location)
+            except ProviderError as error:
+                last = error
+                if attempt < self._retries:
+                    time.sleep(self._backoff * 2 ** attempt)
         raise last
 
-    def _parse(self, raw):
-        if not isinstance(raw, dict) or not raw:
-            raise AQIInvalidResponseError("empty response")
-        aqi = raw.get("aqi")
-        if not isinstance(aqi, (int, float)) or not 0 <= aqi <= 1000:
-            raise AQIInvalidResponseError("invalid aqi value")
-        stamp = raw.get("timestamp")
-        if not isinstance(stamp, datetime):
-            raise AQIInvalidResponseError("missing timestamp")
+    @staticmethod
+    def _clean(record: AQIRecord) -> AQIRecord:
+        if not isinstance(record, AQIRecord):
+            raise ProviderError("invalid response")
+        if record.aqi is not None and not 0 <= record.aqi <= 1000:
+            raise ProviderError("invalid aqi value")
+        cleaned = {
+            name: None if getattr(record, name) is None or getattr(record, name) < 0 else getattr(record, name)
+            for name in POLLUTANT_FIELDS
+        }
+        cleaned_record = replace(record, **cleaned)
+        if cleaned_record.aqi is None and all(value is None for value in cleaned.values()):
+            raise ProviderError("no usable values")
+        return cleaned_record
 
-        given = raw.get("pollutants") or {}
-        pollutants, missing = {}, []
-        for name in POLLUTANTS:
-            value = given.get(name)
-            if isinstance(value, (int, float)) and value >= 0:
-                pollutants[name] = value
-            else:
-                pollutants[name] = None
-                missing.append(name)
-
-        if is_stale(stamp):
+    def _result(self, record: AQIRecord) -> AQIResult:
+        missing = self._missing(record)
+        if is_stale(record.time, self._clock()):
             status, key = DataStatus.STALE, "aqi.stale"
         elif missing:
             status, key = DataStatus.PARTIAL, "aqi.partial"
         else:
             status, key = DataStatus.FRESH, ""
-        return AQIResult(status, int(aqi), category_for(aqi), pollutants, stamp, missing, key)
+        return AQIResult(status, record, self._category(record), missing, key)
 
-    def _fallback(self, location):
+    def _fallback(self, location: Location) -> AQIResult:
         try:
-            cached = self.repo.get_latest_aqi(location)
+            record = self._repository.latest_reading(location.location_id)
         except Exception:
             log.exception("Cache read failed")
-            cached = None
-        if cached is None:
+            record = None
+        if record is None:
             return AQIResult(DataStatus.UNAVAILABLE, message_key="aqi.unavailable")
         return AQIResult(
             DataStatus.STALE,
-            cached.aqi_value,
-            category_for(cached.aqi_value),
-            {"pm25": getattr(cached, "pm25", None)},
-            cached.reading_time,
-            [],
+            record,
+            self._category(record),
+            self._missing(record),
             "aqi.stale_cached",
             True,
         )
 
-    def _store(self, location, result):
+    def _store(self, record: AQIRecord) -> None:
         try:
-            self.repo.save_aqi(location, result)
+            self._repository.save_reading(record)
         except Exception:
             log.exception("Could not cache reading")
+
+    @staticmethod
+    def _missing(record: AQIRecord) -> list[str]:
+        missing = [name for name in POLLUTANT_FIELDS if getattr(record, name) is None]
+        if record.aqi is None:
+            missing.insert(0, "aqi")
+        return missing
+
+    @staticmethod
+    def _category(record: AQIRecord) -> str | None:
+        return None if record.aqi is None else category_for(record.aqi)
