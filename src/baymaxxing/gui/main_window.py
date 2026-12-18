@@ -14,6 +14,10 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem
 
 from ..data.repository import DatabaseRepository
 from ..providers.open_meteo import OpenMeteoProvider
+from ..forecasting.external import ExternalForecastStrategy
+from ..forecasting.ml import MLForecastStrategy
+from ..forecasting.statistical import StatisticalForecastStrategy
+from ..services.forecast_service import ForecastService
 from ..services.advisory_service import HealthAdvisoryService
 from ..services.aqi_service import AQIService
 from ..services.auth_service import AuthError, AuthService
@@ -121,6 +125,15 @@ class MainWindow(QMainWindow):
             language=self.language,
         )
         self.settings_screen.language_changed.connect(self.set_language)
+        # S3-03: automatic method selector (ML -> provider ->
+        # statistical) unless a provider was injected for tests.
+        if forecast_provider is None:
+            self.forecast_service = ForecastService([
+                MLForecastStrategy(repository),
+                ExternalForecastStrategy(OpenMeteoProvider()),
+                StatisticalForecastStrategy(repository),
+            ])
+            forecast_provider = self.forecast_service.forecast
         # S3-04: forecast view; location follows the dashboard selection.
         self.forecast_screen = ForecastScreen(
             self.translator, self.language,
