@@ -33,6 +33,8 @@ class Feature(Enum):
     SUMMARY = "summary"
     SAVED_LOCATIONS = "saved_locations"
     DELETE_ACCOUNT = "delete_account"
+    # Admin only (OPT-01): registered is not enough, role must be admin
+    ADMIN_PANEL = "admin_panel"
 
 
 PUBLIC_FEATURES = frozenset({
@@ -93,6 +95,8 @@ class Session:
         self.logout()
 
     def can_access(self, feature: Feature) -> bool:
+        if feature is Feature.ADMIN_PANEL:
+            return self._user is not None and self._user.role is Role.ADMIN
         return feature in PUBLIC_FEATURES or self.is_registered
 
     def require(self, feature: Feature) -> None:

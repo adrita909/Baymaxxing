@@ -29,7 +29,10 @@ def _to_text(moment: datetime) -> str:
 
 
 def _to_user(row: sqlite3.Row) -> User:
-    return User(row["user_id"], row["name"], row["email"], row["password_hash"], row["language"])
+    # OPT-01: role may be absent on a pre-migration row; default to user.
+    role = row["role"] if "role" in row.keys() and row["role"] else "user"
+    return User(row["user_id"], row["name"], row["email"],
+                row["password_hash"], row["language"], role)
 
 
 def _to_location(row: sqlite3.Row) -> Location:
@@ -74,6 +77,14 @@ class DatabaseRepository:
     def initialise_schema(self) -> None:
         with self._lock:
             self._conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+            # OPT-01 migration: databases created before the role column
+            # existed get it added (existing users stay plain users).
+            columns = {row[1] for row in
+                       self._conn.execute("PRAGMA table_info(users)")}
+            if "role" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE users ADD COLUMN role TEXT NOT NULL "
+                    "DEFAULT 'user' CHECK (role IN ('user', 'admin'))")
             self._conn.commit()
 
     def close(self) -> None:
@@ -90,16 +101,25 @@ class DatabaseRepository:
         with self._lock:
             return self._conn.execute(sql, params).fetchall()
 
-    def add_user(self, name: str, email: str, password_hash: str, language: str = "en") -> User:
+    def add_user(self, name: str, email: str, password_hash: str,
+                 language: str = "en", role: str = "user") -> User:
         email = email.strip().lower()
         try:
             cursor = self._execute(
-                "INSERT INTO users (name, email, password_hash, language) VALUES (?, ?, ?, ?)",
-                (name, email, password_hash, language),
+                "INSERT INTO users (name, email, password_hash, language, role) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (name, email, password_hash, language, role),
             )
         except sqlite3.IntegrityError as error:
             raise DuplicateEmailError(email) from error
-        return User(cursor.lastrowid, name, email, password_hash, language)
+        return User(cursor.lastrowid, name, email, password_hash, language, role)
+
+    def set_user_role(self, email: str, role: str) -> bool:
+        """OPT-01: grant/revoke admin by email; True if a user matched."""
+        cursor = self._execute(
+            "UPDATE users SET role = ? WHERE email = ?",
+            (role, email.strip().lower()))
+        return cursor.rowcount == 1
 
     def get_user_by_email(self, email: str) -> User | None:
         rows = self._query("SELECT * FROM users WHERE email = ?", (email.strip().lower(),))
@@ -206,6 +226,46 @@ class DatabaseRepository:
             (profile_type.value,),
         )
         return rows[0]["warning_aqi"] if rows else None
+
+    # -- OPT-01: editable advice rules ---------------------------------------
+    def seed_advice_rule(self, aqi_category: str, profile_type: ProfileType,
+                         message_en: str, message_bn: str) -> None:
+        """Insert a default rule without overwriting an admin edit."""
+        self._execute(
+            "INSERT OR IGNORE INTO advice_rules "
+            "(aqi_category, profile_type, message_en, message_bn) "
+            "VALUES (?, ?, ?, ?)",
+            (aqi_category, profile_type.value, message_en, message_bn))
+
+    def set_advice_rule(self, aqi_category: str, profile_type: ProfileType,
+                        message_en: str, message_bn: str) -> None:
+        self._execute(
+            "INSERT INTO advice_rules "
+            "(aqi_category, profile_type, message_en, message_bn) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT (aqi_category, profile_type) "
+            "DO UPDATE SET message_en = excluded.message_en, "
+            "message_bn = excluded.message_bn",
+            (aqi_category, profile_type.value, message_en, message_bn))
+
+    def get_advice_rule(self, aqi_category: str,
+                        profile_type: ProfileType) -> tuple[str, str] | None:
+        rows = self._query(
+            "SELECT message_en, message_bn FROM advice_rules "
+            "WHERE aqi_category = ? AND profile_type = ?",
+            (aqi_category, profile_type.value))
+        if not rows:
+            return None
+        return rows[0]["message_en"], rows[0]["message_bn"]
+
+    def list_advice_rules(self) -> list[tuple[str, str, str, str]]:
+        rows = self._query(
+            "SELECT aqi_category, profile_type, message_en, message_bn "
+            "FROM advice_rules ORDER BY aqi_category, profile_type")
+        return [(r["aqi_category"], r["profile_type"],
+                 r["message_en"], r["message_bn"]) for r in rows]
+
+    def clear_advice_rules(self) -> None:
+        self._execute("DELETE FROM advice_rules")
 
     def save_reading(self, record: AQIRecord) -> None:
         self._execute(

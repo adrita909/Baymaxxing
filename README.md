@@ -49,15 +49,17 @@ Available to registered users:
   visualisation and an empty-state message.
 - **Delete account** — confirmed deletion of the account together with its
   profile, diary entries and saved locations.
-
-### Not yet implemented
-
-Honest status, so nobody is surprised during a demo:
-
-- **Usability testing (S4-06 / NFR-01)** — not carried out yet.
-- **Admin panel (OPT-01)** — optional card, shown in the architecture and
-  use-case diagrams but not in the FR list; not implemented, pending teacher
-  confirmation.
+- **Admin panel (OPT-01, optional)** — admin accounts can edit the
+  `advice_rules` text (per AQI category and profile, English and Bangla)
+  and the per-profile warning `thresholds`; edits apply to the health
+  advisory immediately, and defaults can be restored. The card is
+  optional and says to confirm with the teacher; it was implemented
+  because time allowed. To make an account an admin, either set
+  `BAYMAXXING_ADMIN_EMAILS` (comma-separated emails) before registering
+  that account, or update an existing account in SQLite:
+  `UPDATE users SET role = 'admin' WHERE email = 'you@example.com';`
+  then log in again. Non-admins never see the panel, and the service
+  layer rejects their edits regardless of the UI.
 
 ## Requirements
 

@@ -10,6 +10,7 @@
   "nav.summary": "Exposure Summary",
   "nav.profile": "Health Profile",
   "nav.settings": "Settings",
+  "nav.admin": "Admin Panel",
   "nav.login": "Login / Register",
   "nav.login_required_suffix": "(login)",
   "common.login": "Login",

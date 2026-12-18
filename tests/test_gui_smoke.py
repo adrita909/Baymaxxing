@@ -11,7 +11,7 @@ from baymaxxing.domain.models import ProfileType
 from baymaxxing.gui.main_window import MainWindow
 from baymaxxing.gui.screens import SCREENS
 from baymaxxing.services.auth_service import AuthService
-from baymaxxing.services.session import CurrentUser, Session
+from baymaxxing.services.session import CurrentUser, Role, Session
 
 app = QApplication.instance() or QApplication([])
 
@@ -23,7 +23,7 @@ def test_window_opens_on_dashboard():
 
 def test_every_screen_is_reachable():
     session = Session()
-    session.login(CurrentUser(user_id=1, name="Test"))  # private screens need login
+    session.login(CurrentUser(user_id=1, name="Test", role=Role.ADMIN))  # private screens need login; admin panel (OPT-01) needs the admin role
     w = MainWindow(session)
     for spec in SCREENS:
         w.navigate_to(spec.key)

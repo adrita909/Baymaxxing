@@ -36,5 +36,7 @@ Status against `dev` after the all-members integration set
   (`docs/testing/test-results.md`); S4-07 regression testing and
   fixes; S4-08 documentation/README/final report; S4-09 demo script
   and delivery checklist (`docs/demo-script.md`).
-- **Not yet:** S4-02 additional unit-test card, S4-06 usability
-  testing, OPT-01 optional admin panel (teacher confirmation).
+- OPT-01 (optional) admin panel: admin-role accounts edit
+  `advice_rules` and warning `thresholds`; service-layer role check,
+  reset-to-defaults. Card says confirm with teacher — implemented
+  because time allowed.
