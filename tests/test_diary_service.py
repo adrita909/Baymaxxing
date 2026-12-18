@@ -123,6 +123,51 @@ class DiaryServiceTest(unittest.TestCase):
         self.assertIsNone(empty["average_aqi"])
 
 
+class DiaryBoundaryTest(unittest.TestCase):
+    """S4-03: duration boundaries and summary window edges."""
+
+    def setUp(self):
+        self.repo = DatabaseRepository(":memory:")
+        self.repo.initialise_schema()
+        self.auth = AuthService(self.repo)
+        self.user = self.auth.register(
+            "Rawnak", "r@example.com", "passw0rd", "passw0rd")
+        locations = LocationService(self.repo)
+        locations.seed_predefined()
+        self.dhaka = locations.by_division()["Dhaka"][0]
+        self.diary = ExposureDiaryService(self.repo)
+
+    def tearDown(self):
+        self.repo.close()
+
+    def record(self, **overrides):
+        values = dict(record_id=None, user_id=self.user.user_id, date=TODAY,
+                      duration_minutes=60, activity=Activity.WORK,
+                      location_id=self.dhaka.location_id, aqi_ref=100)
+        values.update(overrides)
+        return ExposureRecord(**values)
+
+    def test_duration_boundaries_accepted(self):
+        self.diary.add(self.user, self.record(duration_minutes=1))
+        self.diary.add(self.user, self.record(duration_minutes=1440))
+        self.assertEqual(len(self.diary.list(self.user)), 2)
+
+    def test_weekly_summary_excludes_day_eight(self):
+        start = TODAY - timedelta(days=6)
+        self.diary.add(self.user, self.record(
+            date=start - timedelta(days=1), duration_minutes=500))
+        self.diary.add(self.user, self.record(date=start, duration_minutes=30))
+        self.diary.add(self.user, self.record(date=TODAY, duration_minutes=60))
+        weekly = self.diary.weekly_summary(self.user, start)
+        self.assertEqual(weekly["entries"], 2)
+        self.assertEqual(weekly["total_minutes"], 90)
+
+    def test_list_is_newest_first(self):
+        self.diary.add(self.user, self.record(date=TODAY - timedelta(days=2)))
+        self.diary.add(self.user, self.record(date=TODAY))
+        dates = [r.date for r in self.diary.list(self.user)]
+        self.assertEqual(dates, sorted(dates, reverse=True))
+
 
 if __name__ == "__main__":
     unittest.main()

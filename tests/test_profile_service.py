@@ -68,5 +68,26 @@ class ProfileServiceTest(unittest.TestCase):
         )
 
 
+class ProfileIsolationTest(unittest.TestCase):
+    """S4-03: one user's profile never leaks into another's."""
+
+    def test_profiles_are_isolated_between_users(self):
+        repo = DatabaseRepository(":memory:")
+        repo.initialise_schema()
+        auth = AuthService(repo)
+        first = auth.register("A", "a@example.com", "passw0rd", "passw0rd")
+        second = auth.register("B", "b@example.com", "passw0rd", "passw0rd")
+        profiles = ProfileService(repo)
+        profiles.set_profile(first, ProfileType.CHILD)
+        self.assertIsNone(profiles.get_profile(second))
+        self.assertEqual(profiles.profile_type_for(second), ProfileType.GENERAL)
+        profiles.set_profile(second, ProfileType.HEART)
+        profiles.delete_profile(first)
+        self.assertIsNone(profiles.get_profile(first))
+        self.assertEqual(
+            profiles.get_profile(second).profile_type, ProfileType.HEART)
+        repo.close()
+
+
 if __name__ == "__main__":
     unittest.main()

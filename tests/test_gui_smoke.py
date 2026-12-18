@@ -226,3 +226,37 @@ def test_diary_crud_and_summary_flow():
     assert "No diary records yet" in screen.record_list.item(0).text()
     w.navigate_to("summary")
     assert "No exposure records" in w.summary_screen.daily_label.text()
+
+
+def test_settings_guest_sees_no_delete_controls():
+    w = make_window()
+    w.navigate_to("settings")
+    assert w.current_key() == "settings"
+    assert w.settings_screen.delete_button.isHidden()
+    assert not w.settings_screen.login_button.isHidden()
+    assert "guest" in w.settings_screen.account_label.text()
+
+
+def test_delete_account_flow_wrong_then_correct_password():
+    w = make_window()
+    register_via_page(w)
+    w.navigate_to("profile")
+    w.profile_screen.profile_combo.setCurrentIndex(1)
+    w.profile_screen.save_button.click()
+    w.navigate_to("settings")
+    assert not w.settings_screen.delete_button.isHidden()
+    assert "r@example.com" in w.settings_screen.account_label.text()
+
+    # Wrong password: error shown, account and session intact.
+    assert w.settings_screen.delete_account("wrong123") is False
+    assert "not been deleted" in w.settings_screen.message_label.text()
+    assert w.session.is_registered
+    assert w.auth_service.current_user is not None
+
+    # Correct password: deleted, back to guest on the dashboard.
+    assert w.settings_screen.delete_account("passw0rd") is True
+    assert w.current_key() == "dashboard"
+    assert w.session.is_guest
+    assert w.auth_service.current_user is None
+    w.navigate_to("settings")
+    assert w.settings_screen.delete_button.isHidden()
