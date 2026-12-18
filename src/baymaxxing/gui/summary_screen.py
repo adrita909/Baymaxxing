@@ -87,7 +87,8 @@ class SummaryScreen(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
         layout.setSpacing(12)
-        heading = QLabel("Exposure Summary")
+        self.heading_label = QLabel("Exposure Summary")
+        heading = self.heading_label
         heading.setObjectName("screenTitle")
         layout.addWidget(heading)
 
@@ -109,6 +110,12 @@ class SummaryScreen(QWidget):
         chart_layout.addWidget(self.chart)
         layout.addWidget(chart_card)
         layout.addStretch(1)
+
+
+    def set_language(self, language: str, translator=None) -> None:
+        """S4-06 usability fix: heading follows Bangla/English choice."""
+        if translator is not None:
+            self.heading_label.setText(translator.text("nav.summary", language))
 
     def refresh(self) -> None:
         user = self._auth.current_user

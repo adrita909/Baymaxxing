@@ -209,6 +209,9 @@ class MainWindow(QMainWindow):
         self.forecast_screen.set_language(lang)
         self.planner_screen.set_language(lang)
         self.history_screen.set_language(lang)
+        for screen in (self.dashboard_screen, self.diary_screen,
+                       self.summary_screen, self.profile_screen):
+            screen.set_language(lang, self.translator)
         self._refresh_session_ui()
 
     def _toggle_language(self) -> None:

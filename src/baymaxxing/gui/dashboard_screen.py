@@ -67,7 +67,8 @@ class DashboardScreen(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
         layout.setSpacing(12)
-        heading = QLabel("Dashboard")
+        self.heading_label = QLabel("Dashboard")
+        heading = self.heading_label
         heading.setObjectName("screenTitle")
         layout.addWidget(heading)
 
@@ -195,6 +196,12 @@ class DashboardScreen(QWidget):
             and location.location_id != self._loaded_location_id
         ):
             self.refresh()
+
+
+    def set_language(self, language: str, translator=None) -> None:
+        """S4-06 usability fix: heading follows Bangla/English choice."""
+        if translator is not None:
+            self.heading_label.setText(translator.text("nav.dashboard", language))
 
     def refresh(self) -> None:
         location = self.selected_location()
