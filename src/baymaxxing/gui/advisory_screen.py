@@ -1,4 +1,4 @@
-"""S3-06: Health Advisory screen with profile-adjusted advice.
+"""S3-05 general guidance and S3-06 profile-adjusted advice screen.
 
 Works for guests (General profile). Logged-in users start from their
 saved health profile (S2-07); anyone can pick a different profile or
@@ -23,7 +23,11 @@ from PySide6.QtWidgets import (
 from typing import Callable
 
 from ..domain.models import ProfileType
-from ..services.advisory_service import AdvisoryError, HealthAdvisoryService
+from ..services.advisory_service import (
+    AdvisoryError,
+    HealthAdvisoryService,
+    general_advisory,
+)
 from ..services.auth_service import AuthService
 from ..services.profile_service import PROFILE_LABELS, ProfileService
 from ..services.translator import Translator, normalize_language
@@ -79,6 +83,14 @@ class AdvisoryScreen(QWidget):
         self.advice_label.setObjectName("card")
         self.advice_label.setWordWrap(True)
         layout.addWidget(self.advice_label)
+        # S3-05: general guidance for everyone, below profile advice.
+        self.general_title_label = QLabel("General guidance")
+        self.general_title_label.setObjectName("screenTitle")
+        layout.addWidget(self.general_title_label)
+        self.general_label = QLabel("")
+        self.general_label.setObjectName("card")
+        self.general_label.setWordWrap(True)
+        layout.addWidget(self.general_label)
         layout.addStretch(1)
         self.refresh()
 
@@ -89,6 +101,8 @@ class AdvisoryScreen(QWidget):
         if index >= 0:
             self.language_combo.setCurrentIndex(index)
         self.heading_label.setText(self._translator.text("advisory.title", lang))
+        self.general_title_label.setText(
+            self._translator.text("advisory.general_title", lang))
         self._do_advise()
 
     def refresh(self) -> None:
@@ -118,3 +132,14 @@ class AdvisoryScreen(QWidget):
         except AdvisoryError as error:
             text = str(error)
         self.advice_label.setText(text)
+        # S3-05 general guidance follows the same language choice.
+        language = self.language_combo.currentData()
+        try:
+            general = general_advisory(self.aqi_spin.value(), language)
+            lines = [f"AQI {general.aqi} - {general.category}",
+                     general.advice]
+            lines.extend(f"- {tip}" for tip in general.tips)
+            lines.append(general.disclaimer)
+            self.general_label.setText("\n".join(lines))
+        except AdvisoryError as error:
+            self.general_label.setText(str(error))
