@@ -62,6 +62,7 @@ class DashboardScreen(QWidget):
         self._by_division = location_service.by_division()
         self._loaded_location_id: int | None = None
         self._shown_once = False
+        self._current_aqi: int | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -142,6 +143,14 @@ class DashboardScreen(QWidget):
             self.location_combo.addItem(location.name, location)
         self.location_combo.blockSignals(False)
 
+    @property
+    def current_aqi(self) -> int | None:
+        """AQI from the last loaded reading, or None (never fetches).
+
+        S3-06: lets the advisory screen start from the dashboard value.
+        """
+        return self._current_aqi
+
     def selected_location(self) -> Location | None:
         return self.location_combo.currentData()
 
@@ -207,6 +216,7 @@ class DashboardScreen(QWidget):
 
     def _show_result(self, location: Location, result: AQIResult) -> None:
         record = result.record
+        self._current_aqi = record.aqi if record is not None else None
         self.location_label.setText(f"{location.name}, {location.division}")
         if record is None or record.aqi is None:
             self.aqi_label.setText("--")

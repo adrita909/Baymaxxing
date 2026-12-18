@@ -18,4 +18,8 @@ QComboBox { padding: 6px; border: 1px solid #d0d7dc; border-radius: 4px; }
 #aqiLocation { font-size: 16px; font-weight: bold; }
 #aqiValue { font-size: 64px; font-weight: bold; }
 #aqiCategory { font-size: 18px; font-weight: bold; }
+QSpinBox, QDateEdit { padding: 6px; border: 1px solid #d0d7dc; border-radius: 4px; }
+QListWidget { border: 1px solid #d0d7dc; border-radius: 6px; padding: 4px; }
+QListWidget::item { padding: 6px 8px; }
+QListWidget::item:selected { background: #d6eaf2; color: #124b5f; }
 """

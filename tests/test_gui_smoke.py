@@ -156,3 +156,73 @@ def test_guest_save_location_prompts_login_then_saved_flow():
     screen.saved_list.setCurrentRow(0)
     screen.remove_button.click()
     assert w.location_service.saved_for(user) == []
+
+
+# ---- Sprint 3 flows: S3-06 advisory, S3-08 diary, S3-09 summary ----------
+
+def test_advisory_guest_general_then_saved_profile_applies():
+    w = make_window()
+    w.navigate_to("advisory")  # public screen: guests welcome
+    screen = w.advisory_screen
+    assert screen.profile_combo.currentData() is ProfileType.GENERAL
+    screen.aqi_spin.setValue(120)
+    screen.advise_button.click()
+    assert "Warning:" not in screen.advice_label.text()  # general warns at 151
+
+    register_via_page(w)
+    user = w.auth_service.current_user
+    w.profile_service.set_profile(user, ProfileType.RESPIRATORY)
+    w.navigate_to("advisory")
+    assert screen.profile_combo.currentData() is ProfileType.RESPIRATORY
+    screen.aqi_spin.setValue(120)
+    screen.advise_button.click()
+    assert "Warning:" in screen.advice_label.text()  # sensitive warns at 101
+    # Bangla toggle on the advisory screen
+    screen.language_combo.setCurrentIndex(screen.language_combo.findData("bn"))
+    screen.advise_button.click()
+    assert "সতর্কতা" in screen.advice_label.text()
+
+
+def test_advisory_starts_from_dashboard_aqi():
+    w = make_window()
+    w.dashboard_screen._current_aqi = 175  # as if a reading had loaded
+    w.navigate_to("advisory")
+    assert w.advisory_screen.aqi_spin.value() == 175
+    assert "dashboard" in w.advisory_screen.source_label.text()
+
+
+def test_diary_crud_and_summary_flow():
+    w = make_window()
+    register_via_page(w)
+    w.navigate_to("diary")
+    screen = w.diary_screen
+    assert screen.location_combo.count() == 36
+    assert "No diary records yet" in screen.record_list.item(0).text()
+
+    screen.duration_spin.setValue(45)
+    screen.aqi_spin.setValue(160)
+    screen.save_button.click()
+    assert "added" in screen.message_label.text()
+    assert screen.record_list.count() == 1
+    assert "45 min" in screen.record_list.item(0).text()
+
+    screen.record_list.setCurrentRow(0)
+    screen.edit_button.click()
+    assert screen.save_button.text() == "Save changes"
+    screen.duration_spin.setValue(90)
+    screen.save_button.click()
+    assert "updated" in screen.message_label.text()
+    assert "90 min" in screen.record_list.item(0).text()
+
+    w.navigate_to("summary")
+    assert "90 minutes" in w.summary_screen.daily_label.text()
+    assert "90 minutes" in w.summary_screen.weekly_label.text()
+    assert w.summary_screen.chart._per_day[-1]["total_minutes"] == 90
+
+    w.navigate_to("diary")
+    screen.record_list.setCurrentRow(0)
+    screen.delete_button.click()
+    assert "deleted" in screen.message_label.text()
+    assert "No diary records yet" in screen.record_list.item(0).text()
+    w.navigate_to("summary")
+    assert "No exposure records" in w.summary_screen.daily_label.text()

@@ -1,0 +1,109 @@
+"""S3-06: Health Advisory screen with profile-adjusted advice.
+
+Works for guests (General profile). Logged-in users start from their
+saved health profile (S2-07); anyone can pick a different profile or
+switch the advice between English and Bangla. This is the advisory
+toggle only, not the full S3-05/S3-10 language work. When the
+dashboard has already loaded a current AQI it is used as the starting
+value; the value stays editable and no fetch is triggered here.
+"""
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QFrame,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from typing import Callable
+
+from ..domain.models import ProfileType
+from ..services.advisory_service import AdvisoryError, HealthAdvisoryService
+from ..services.auth_service import AuthService
+from ..services.profile_service import PROFILE_LABELS, ProfileService
+
+
+class AdvisoryScreen(QWidget):
+    def __init__(
+        self,
+        advisory_service: HealthAdvisoryService,
+        auth_service: AuthService,
+        profile_service: ProfileService,
+        aqi_provider: Callable[[], int | None] | None = None,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._advisory = advisory_service
+        self._auth = auth_service
+        self._profiles = profile_service
+        self._aqi_provider = aqi_provider
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(32, 28, 32, 28)
+        layout.setSpacing(12)
+        heading = QLabel("Health Advisory")
+        heading.setObjectName("screenTitle")
+        layout.addWidget(heading)
+
+        card = QFrame()
+        card.setObjectName("card")
+        form = QFormLayout(card)
+        self.aqi_spin = QSpinBox()
+        self.aqi_spin.setRange(0, 500)
+        self.aqi_spin.setValue(120)
+        self.profile_combo = QComboBox()
+        for profile_type in ProfileType:
+            self.profile_combo.addItem(PROFILE_LABELS[profile_type], profile_type)
+        self.language_combo = QComboBox()
+        self.language_combo.addItem("English", "en")
+        self.language_combo.addItem("বাংলা (Bangla)", "bn")
+        self.advise_button = QPushButton("Get advice")
+        self.advise_button.clicked.connect(self._do_advise)
+        form.addRow("AQI value", self.aqi_spin)
+        form.addRow("Health profile", self.profile_combo)
+        form.addRow("Language / ভাষা", self.language_combo)
+        form.addRow("", self.advise_button)
+        layout.addWidget(card)
+        self.source_label = QLabel("")
+        self.source_label.setWordWrap(True)
+        layout.addWidget(self.source_label)
+
+        self.advice_label = QLabel("")
+        self.advice_label.setObjectName("card")
+        self.advice_label.setWordWrap(True)
+        layout.addWidget(self.advice_label)
+        layout.addStretch(1)
+        self.refresh()
+
+    def refresh(self) -> None:
+        current_aqi = self._aqi_provider() if self._aqi_provider else None
+        if current_aqi is not None:
+            self.aqi_spin.setValue(current_aqi)
+            self.source_label.setText(
+                "AQI value taken from the dashboard's current reading; "
+                "edit it to check advice for another value.")
+        else:
+            self.source_label.setText(
+                "Enter an AQI value, or open the Dashboard first to use "
+                "its current reading.")
+        profile_type = self._profiles.profile_type_for(self._auth.current_user)
+        index = self.profile_combo.findData(profile_type)
+        if index >= 0:
+            self.profile_combo.setCurrentIndex(index)
+        self._do_advise()
+
+    def _do_advise(self) -> None:
+        try:
+            text = self._advisory.advise(
+                self.aqi_spin.value(),
+                self.profile_combo.currentData(),
+                self.language_combo.currentData(),
+            )
+        except AdvisoryError as error:
+            text = str(error)
+        self.advice_label.setText(text)
