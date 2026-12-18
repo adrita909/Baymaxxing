@@ -59,6 +59,8 @@ class AdvisoryScreen(QWidget):
         card = QFrame()
         card.setObjectName("card")
         form = QFormLayout(card)
+        form.setVerticalSpacing(14)
+        form.setHorizontalSpacing(18)
         self.aqi_spin = QSpinBox()
         self.aqi_spin.setRange(0, 500)
         self.aqi_spin.setValue(120)
@@ -80,7 +82,7 @@ class AdvisoryScreen(QWidget):
         layout.addWidget(self.source_label)
 
         self.advice_label = QLabel("")
-        self.advice_label.setObjectName("card")
+        self.advice_label.setObjectName("adviceText")
         self.advice_label.setWordWrap(True)
         layout.addWidget(self.advice_label)
         # S3-05: general guidance for everyone, below profile advice.
@@ -88,7 +90,7 @@ class AdvisoryScreen(QWidget):
         self.general_title_label.setObjectName("screenTitle")
         layout.addWidget(self.general_title_label)
         self.general_label = QLabel("")
-        self.general_label.setObjectName("card")
+        self.general_label.setObjectName("generalText")
         self.general_label.setWordWrap(True)
         layout.addWidget(self.general_label)
         layout.addStretch(1)
