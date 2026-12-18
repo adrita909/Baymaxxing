@@ -72,6 +72,9 @@ class AdvisoryScreen(QWidget):
         self.language_combo.addItem("বাংলা (Bangla)", "bn")
         self.advise_button = QPushButton("Get advice")
         self.advise_button.clicked.connect(self._do_advise)
+        for control in (self.aqi_spin, self.profile_combo,
+                        self.language_combo, self.advise_button):
+            control.setMinimumHeight(42)
         form.addRow("AQI value", self.aqi_spin)
         form.addRow("Health profile", self.profile_combo)
         form.addRow("Language / ভাষা", self.language_combo)

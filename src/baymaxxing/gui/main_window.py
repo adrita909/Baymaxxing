@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import MutableMapping
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QMainWindow, QMessageBox, QPushButton,
+                               QMainWindow, QMessageBox, QPushButton, QScrollArea,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from ..data.repository import DatabaseRepository
@@ -263,7 +263,14 @@ class MainWindow(QMainWindow):
             label = spec.title + ("  (login)" if spec.requires_login else "")
             self.sidebar.addItem(QListWidgetItem(label))
             # Real screens replace their placeholder; the rest use spec.build()
-            self.stack.addWidget(real_screens.get(spec.key) or spec.build())
+            screen = real_screens.get(spec.key) or spec.build()
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setWidget(screen)
+            self.stack.addWidget(scroll)
 
     def _on_row_changed(self, row: int):
         if row >= 0:
