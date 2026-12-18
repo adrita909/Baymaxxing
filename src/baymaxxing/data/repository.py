@@ -184,6 +184,29 @@ class DatabaseRepository:
         )
         return [_to_location(row) for row in rows]
 
+    # -- S3-06: per-profile warning thresholds --------------------------------
+    def seed_threshold(self, profile_type: ProfileType, warning_aqi: int) -> None:
+        """Insert a default threshold without overwriting an edited one."""
+        self._execute(
+            "INSERT OR IGNORE INTO thresholds (profile_type, warning_aqi) VALUES (?, ?)",
+            (profile_type.value, warning_aqi),
+        )
+
+    def set_threshold(self, profile_type: ProfileType, warning_aqi: int) -> None:
+        self._execute(
+            "INSERT INTO thresholds (profile_type, warning_aqi) VALUES (?, ?) "
+            "ON CONFLICT (profile_type) DO UPDATE SET "
+            "warning_aqi = excluded.warning_aqi",
+            (profile_type.value, warning_aqi),
+        )
+
+    def get_threshold(self, profile_type: ProfileType) -> int | None:
+        rows = self._query(
+            "SELECT warning_aqi FROM thresholds WHERE profile_type = ?",
+            (profile_type.value,),
+        )
+        return rows[0]["warning_aqi"] if rows else None
+
     def save_reading(self, record: AQIRecord) -> None:
         self._execute(
             "INSERT OR REPLACE INTO aqi_readings "

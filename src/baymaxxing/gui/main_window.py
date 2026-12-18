@@ -5,15 +5,20 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem
 
 from ..data.repository import DatabaseRepository
 from ..providers.open_meteo import OpenMeteoProvider
+from ..services.advisory_service import HealthAdvisoryService
 from ..services.aqi_service import AQIService
 from ..services.auth_service import AuthError, AuthService
+from ..services.diary_service import ExposureDiaryService
 from ..services.location_service import LocationService
 from ..services.profile_service import ProfileService
 from ..services.session import CurrentUser, Session
+from .advisory_screen import AdvisoryScreen
 from .dashboard_screen import DashboardScreen
+from .diary_screen import DiaryScreen
 from .locations_screen import LocationsScreen
 from .login_page import LoginPage
 from .profile_screen import ProfileScreen
+from .summary_screen import SummaryScreen
 from .screens import SCREENS, ScreenSpec
 from .styles import STYLESHEET
 
@@ -47,6 +52,9 @@ class MainWindow(QMainWindow):
         # S2-04/S2-05: dashboard data; injectable so tests stay offline.
         self.aqi_service = aqi_service or AQIService(
             OpenMeteoProvider(), repository)
+        # Sprint 3 (S3-06/08/09): same shared repository.
+        self.advisory_service = HealthAdvisoryService(repository=repository)
+        self.diary_service = ExposureDiaryService(repository)
         self._pending_key = None  # private screen a guest asked for
         self._index_by_key = {}
         self._specs = {}
@@ -75,6 +83,13 @@ class MainWindow(QMainWindow):
         self.profile_screen = ProfileScreen(self.profile_service, self.auth_service)
         self.dashboard_screen = DashboardScreen(
             self.location_service, self.aqi_service)
+        self.advisory_screen = AdvisoryScreen(
+            self.advisory_service, self.auth_service, self.profile_service,
+            aqi_provider=lambda: self.dashboard_screen.current_aqi)
+        self.diary_screen = DiaryScreen(
+            self.diary_service, self.location_service, self.auth_service)
+        self.summary_screen = SummaryScreen(
+            self.diary_service, self.auth_service)
         self.locations_screen = LocationsScreen(
             self.location_service, self.auth_service,
             on_login_required=self._prompt_login_for_locations,
@@ -125,6 +140,9 @@ class MainWindow(QMainWindow):
             "login": self.login_page,          # S2-03 page, S2-06 wiring
             "locations": self.locations_screen,  # S2-09
             "profile": self.profile_screen,      # S2-07
+            "advisory": self.advisory_screen,    # S3-06
+            "diary": self.diary_screen,          # S3-08
+            "summary": self.summary_screen,      # S3-09
         }
         for i, spec in enumerate(SCREENS):
             self._specs[spec.key] = spec
@@ -173,6 +191,12 @@ class MainWindow(QMainWindow):
             self.profile_screen.refresh()
         elif key == "locations":
             self.locations_screen.refresh()
+        elif key == "advisory":
+            self.advisory_screen.refresh()
+        elif key == "diary":
+            self.diary_screen.refresh()
+        elif key == "summary":
+            self.summary_screen.refresh()
 
     # ---- auth (S2-06) wired into the S2-03 session ------------------------
     def _auth_succeeded(self, user):
@@ -236,6 +260,9 @@ class MainWindow(QMainWindow):
         if hasattr(self, "profile_screen"):
             self.profile_screen.refresh()
             self.locations_screen.refresh()
+            self.advisory_screen.refresh()
+            self.diary_screen.refresh()
+            self.summary_screen.refresh()
 
     def closeEvent(self, event):
         if self._repository is not None:
