@@ -22,4 +22,6 @@ QSpinBox, QDateEdit { padding: 6px; border: 1px solid #d0d7dc; border-radius: 4p
 QListWidget { border: 1px solid #d0d7dc; border-radius: 6px; padding: 4px; }
 QListWidget::item { padding: 6px 8px; }
 QListWidget::item:selected { background: #d6eaf2; color: #124b5f; }
+#card QPushButton#dangerButton, QPushButton#dangerButton { background: #b3261e; color: white; border: none;
+                    padding: 8px 18px; border-radius: 4px; }
 """

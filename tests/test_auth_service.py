@@ -2,7 +2,7 @@
 import unittest
 
 from baymaxxing.data.repository import DatabaseRepository
-from baymaxxing.services.auth_service import AuthError, AuthService
+from baymaxxing.services.auth_service import AuthError, AuthService, verify_password
 
 
 class AuthServiceTest(unittest.TestCase):
@@ -74,9 +74,42 @@ class AuthServiceTest(unittest.TestCase):
 
     def test_delete_account_clears_the_session(self):
         user = self.register()
-        self.auth.delete_account(user)
+        self.auth.delete_account(user, "passw0rd")
         self.assertFalse(self.auth.is_logged_in)
         self.assertIsNone(self.repo.get_user_by_email(user.email))
+
+
+
+class AuthEdgeCaseTest(unittest.TestCase):
+    """S4-03: gaps not covered by the S2-06 tests above."""
+
+    def setUp(self):
+        self.repo = DatabaseRepository(":memory:")
+        self.repo.initialise_schema()
+        self.auth = AuthService(self.repo)
+
+    def tearDown(self):
+        self.repo.close()
+
+    def test_malformed_stored_hash_never_verifies(self):
+        for stored in ("", "plaintext", "scrypt$bad", "bcrypt$1$2$3$aa$bb",
+                       "scrypt$16384$8$1$zz$yy", None):
+            with self.subTest(stored=stored):
+                self.assertFalse(verify_password("passw0rd", stored))
+
+    def test_name_and_email_are_normalised(self):
+        user = self.auth.register(
+            "  Rawnak  ", "  Rawnak@Example.COM ", "passw0rd", "passw0rd")
+        self.assertEqual(user.name, "Rawnak")
+        self.assertEqual(user.email, "rawnak@example.com")
+
+    def test_minimum_length_password_boundary(self):
+        # Exactly 8 chars with a letter and a number is accepted...
+        self.auth.register("A", "a@example.com", "abcdefg1", "abcdefg1")
+        self.assertTrue(self.auth.is_logged_in)
+        # ...7 chars is not, even with letter+number.
+        with self.assertRaises(AuthError):
+            self.auth.register("B", "b@example.com", "abcde12", "abcde12")
 
 
 if __name__ == "__main__":

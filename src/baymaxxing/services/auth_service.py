@@ -61,7 +61,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
             p=int(p),
             dklen=len(bytes.fromhex(digest_hex)),
         )
-    except (ValueError, TypeError, OverflowError):
+    except (ValueError, TypeError, OverflowError, AttributeError):
         return False
     return hmac.compare_digest(candidate.hex(), digest_hex)
 
@@ -150,8 +150,26 @@ class AuthService:
     def logout(self) -> None:
         self._current_user = None
 
-    def delete_account(self, user: User) -> None:
-        """Delete the account (stub signature; UI comes with S4-01)."""
+    def delete_account(self, user: User, password: str) -> None:
+        """S4-01: delete own account after password confirmation.
+
+        Only the logged-in user can delete their own account, and only
+        with their correct password; a wrong password deletes nothing.
+        The repository delete cascades (SQLite foreign keys) to the
+        health profile, diary entries and saved locations.
+        """
+        if (
+            user is None
+            or self._current_user is None
+            or self._current_user.user_id != user.user_id
+        ):
+            raise AuthError("Please log in to delete your account.")
+        stored = self._repository.get_user_by_email(user.email)
+        if stored is None or stored.user_id != user.user_id:
+            raise AuthError("Account not found.")
+        if not password or not verify_password(password, stored.password_hash):
+            raise AuthError(
+                "Incorrect password. Your account has not been deleted."
+            )
         self._repository.delete_user(user.user_id)
-        if self._current_user is not None and self._current_user.user_id == user.user_id:
-            self._current_user = None
+        self._current_user = None

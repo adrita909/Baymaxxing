@@ -18,6 +18,7 @@ from .diary_screen import DiaryScreen
 from .locations_screen import LocationsScreen
 from .login_page import LoginPage
 from .profile_screen import ProfileScreen
+from .settings_screen import SettingsScreen
 from .summary_screen import SummaryScreen
 from .screens import SCREENS, ScreenSpec
 from .styles import STYLESHEET
@@ -90,6 +91,11 @@ class MainWindow(QMainWindow):
             self.diary_service, self.location_service, self.auth_service)
         self.summary_screen = SummaryScreen(
             self.diary_service, self.auth_service)
+        self.settings_screen = SettingsScreen(
+            self.auth_service,
+            on_account_deleted=self._account_deleted,
+            on_login_required=self._prompt_login_for_settings,
+        )
         self.locations_screen = LocationsScreen(
             self.location_service, self.auth_service,
             on_login_required=self._prompt_login_for_locations,
@@ -143,6 +149,7 @@ class MainWindow(QMainWindow):
             "advisory": self.advisory_screen,    # S3-06
             "diary": self.diary_screen,          # S3-08
             "summary": self.summary_screen,      # S3-09
+            "settings": self.settings_screen,    # S4-01
         }
         for i, spec in enumerate(SCREENS):
             self._specs[spec.key] = spec
@@ -197,6 +204,8 @@ class MainWindow(QMainWindow):
             self.diary_screen.refresh()
         elif key == "summary":
             self.summary_screen.refresh()
+        elif key == "settings":
+            self.settings_screen.refresh()
 
     # ---- auth (S2-06) wired into the S2-03 session ------------------------
     def _auth_succeeded(self, user):
@@ -225,6 +234,18 @@ class MainWindow(QMainWindow):
             self.login_page.show_error(str(error))
             return
         self._auth_succeeded(user)
+
+    def _prompt_login_for_settings(self):
+        self._pending_key = "settings"
+        self.navigate_to("login")
+
+    def _account_deleted(self):
+        # S4-01: account gone -> back to guest mode on the dashboard.
+        self._pending_key = None
+        self.session.logout()
+        self.navigate_to("dashboard")
+        self.statusBar().showMessage(
+            "Your account and personal records have been deleted.", 5000)
 
     def _prompt_login_for_locations(self):
         self._pending_key = "locations"
@@ -263,6 +284,7 @@ class MainWindow(QMainWindow):
             self.advisory_screen.refresh()
             self.diary_screen.refresh()
             self.summary_screen.refresh()
+            self.settings_screen.refresh()
 
     def closeEvent(self, event):
         if self._repository is not None:
