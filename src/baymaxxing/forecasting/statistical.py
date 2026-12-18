@@ -14,6 +14,7 @@ LOOKBACK_DAYS = 14
 HALF_LIFE_HOURS = 6
 MIN_FOR_PROFILE = 24
 MAX_AQI = 500
+MAX_HISTORY_AGE = timedelta(hours=48)
 
 
 def _utc(moment: datetime) -> datetime:
@@ -60,11 +61,16 @@ class StatisticalForecastStrategy(ForecastStrategy):
         since = now - timedelta(days=LOOKBACK_DAYS)
         records = self._repository.readings_since(location.location_id, since)
         history = [
-            (_utc(record.time), record.aqi)
+            (_utc(record.time), min(record.aqi, MAX_AQI))
             for record in records
-            if record.aqi is not None and 0 <= record.aqi <= 1000
+            if record.aqi is not None and 0 <= record.aqi
+            and _utc(record.time) <= now
         ]
         history.sort(key=lambda item: item[0])
+        # Same staleness guard as ML: old readings must not be
+        # presented as a next-24-hours forecast.
+        if history and now - history[-1][0] > MAX_HISTORY_AGE:
+            return []
         return history
 
     @staticmethod

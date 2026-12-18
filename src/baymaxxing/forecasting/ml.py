@@ -121,10 +121,19 @@ class MLForecastStrategy(ForecastStrategy):
         now = self._clock()
         if now.tzinfo is None:
             now = now.replace(tzinfo=timezone.utc)
-        start = cleaned[-1][0]
+        last = cleaned[-1][0]
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        if now - last > MAX_HISTORY_AGE:
+            raise ForecastUnavailableError(location.name)
+        # Points must be the NEXT 24 hours. When history ends hours
+        # ago, iterate the one-hour model through the gap first so
+        # timestamps never fall in the past.
+        first = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        gap = max(0, int((first - last).total_seconds() // 3600) - 1)
         points: list[ForecastPoint] = []
-        for step in range(1, HORIZON_HOURS + 1):
-            moment = start + timedelta(hours=step - 1)
+        for step in range(1, gap + HORIZON_HOURS + 1):
+            moment = last + timedelta(hours=step - 1)
             window_24 = history[-24:]
             angle = 2 * math.pi * moment.hour / 24
             row = [[
@@ -137,6 +146,7 @@ class MLForecastStrategy(ForecastStrategy):
             value = float(model.predict(row)[0])
             value = min(max(value, 0.0), float(MAX_AQI))
             history.append(value)
-            points.append(ForecastPoint(
-                start + timedelta(hours=step), round(value)))
+            if step > gap:
+                points.append(ForecastPoint(
+                    first + timedelta(hours=step - gap - 1), round(value)))
         return Forecast(location.location_id, now, METHOD, points)

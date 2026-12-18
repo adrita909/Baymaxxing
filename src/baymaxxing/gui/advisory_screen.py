@@ -55,6 +55,7 @@ class AdvisoryScreen(QWidget):
         self._aqi_provider = aqi_provider
         self._language = "en"
         self._source_from_dashboard: bool | None = None
+        self._manual = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -106,7 +107,12 @@ class AdvisoryScreen(QWidget):
         layout.addStretch(1)
         self.language_combo.currentIndexChanged.connect(
             self._on_language_combo_changed)
+        self.aqi_spin.valueChanged.connect(
+            lambda _v: setattr(self, "_manual", True))
+        self.profile_combo.activated.connect(
+            lambda _i: setattr(self, "_manual", True))
         self.refresh()
+        self._manual = False
 
     def _t(self, key: str, **values) -> str:
         return self._translator.text(key, self._language, **values)
@@ -151,16 +157,25 @@ class AdvisoryScreen(QWidget):
             "advisory.source_dashboard" if self._source_from_dashboard
             else "advisory.source_enter"))
 
+    def reset_transient(self) -> None:
+        self.aqi_spin.setValue(120)
+        self._manual = False
+        self._source_from_dashboard = None
+        self.source_label.setText("")
+
     def refresh(self) -> None:
         current_aqi = self._aqi_provider() if self._aqi_provider else None
-        self._source_from_dashboard = current_aqi is not None
-        if current_aqi is not None:
-            self.aqi_spin.setValue(current_aqi)
+        if not self._manual:
+            self._source_from_dashboard = current_aqi is not None
+            if current_aqi is not None:
+                self.aqi_spin.setValue(current_aqi)
+            profile_type = self._profiles.profile_type_for(
+                self._auth.current_user)
+            index = self.profile_combo.findData(profile_type)
+            if index >= 0:
+                self.profile_combo.setCurrentIndex(index)
+            self._manual = False  # programmatic sync is not manual
         self._render_source()
-        profile_type = self._profiles.profile_type_for(self._auth.current_user)
-        index = self.profile_combo.findData(profile_type)
-        if index >= 0:
-            self.profile_combo.setCurrentIndex(index)
         self._do_advise()
 
     def _do_advise(self) -> None:
@@ -177,7 +192,8 @@ class AdvisoryScreen(QWidget):
         # S3-05 general guidance follows the same language choice.
         language = self.language_combo.currentData()
         try:
-            general = general_advisory(self.aqi_spin.value(), language)
+            general = self._advisory.general_guidance(
+                self.aqi_spin.value(), language)
             lines = [f"AQI {general.aqi} - {general.category}",
                      general.advice]
             lines.extend(f"- {tip}" for tip in general.tips)

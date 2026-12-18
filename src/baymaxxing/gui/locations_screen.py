@@ -54,6 +54,7 @@ class LocationsScreen(QWidget):
         self.message_label = QLabel("")
         self.message_label.setObjectName("messageLabel")
         self.message_label.setWordWrap(True)
+        self.message_label.setText('')
         self.message_label.hide()
         layout.addWidget(self.message_label)
 
@@ -109,15 +110,9 @@ class LocationsScreen(QWidget):
         self.saved_label.setText(self._t("locations.saved_title"))
         self.save_button.setText(self._t("locations.save_button"))
         self.remove_button.setText(self._t("locations.remove_button"))
-        selected = (self._selected_id(self.location_list),
-                    self._selected_id(self.saved_list))
+        # refresh() preserves selections without emitting; a language
+        # change must never change the dashboard location.
         self.refresh()
-        for widget, location_id in zip(
-                (self.location_list, self.saved_list), selected):
-            for row in range(widget.count()):
-                if widget.item(row).data(Qt.ItemDataRole.UserRole) == location_id:
-                    widget.setCurrentRow(row)
-                    break
         if self._message is not None:
             self._render_message()
 
@@ -146,7 +141,16 @@ class LocationsScreen(QWidget):
         item = list_widget.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
+    def reset_transient(self) -> None:
+        self._message = None
+        self.message_label.setText('')
+        self.message_label.hide()
+
     def refresh(self) -> None:
+        selected = (self._selected_id(self.location_list),
+                    self._selected_id(self.saved_list))
+        for widget in (self.location_list, self.saved_list):
+            widget.blockSignals(True)
         self.location_list.clear()
         for division, locations in self._locations.by_division().items():
             header = QListWidgetItem(division)
@@ -166,6 +170,7 @@ class LocationsScreen(QWidget):
         if user is None:
             self.saved_list.addItem(self._t("locations.login_to_save"))
             self.remove_button.setEnabled(False)
+            self._restore_selection(selected)
             return
         saved = self._locations.saved_for(user)
         if not saved:
@@ -175,6 +180,18 @@ class LocationsScreen(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, location.location_id)
             self.saved_list.addItem(item)
         self.remove_button.setEnabled(bool(saved))
+        self._restore_selection(selected)
+
+    def _restore_selection(self, selected) -> None:
+        for widget, location_id in zip(
+                (self.location_list, self.saved_list), selected):
+            if location_id is not None:
+                for row in range(widget.count()):
+                    if widget.item(row).data(
+                            Qt.ItemDataRole.UserRole) == location_id:
+                        widget.setCurrentRow(row)
+                        break
+            widget.blockSignals(False)
 
     def _prompt_login(self) -> None:
         self._show_key("locations.login_prompt", is_error=True)

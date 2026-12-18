@@ -111,7 +111,9 @@ class DatabaseRepository:
                 (name, email, password_hash, language, role),
             )
         except sqlite3.IntegrityError as error:
-            raise DuplicateEmailError(email) from error
+            if "users.email" in str(error) or "UNIQUE" in str(error):
+                raise DuplicateEmailError(email) from error
+            raise
         return User(cursor.lastrowid, name, email, password_hash, language, role)
 
     def set_user_role(self, email: str, role: str) -> bool:
@@ -199,7 +201,7 @@ class DatabaseRepository:
     def saved_locations(self, user_id: int) -> list[Location]:
         rows = self._query(
             "SELECT l.* FROM locations l JOIN saved_locations s ON s.location_id = l.location_id "
-            "WHERE s.user_id = ? ORDER BY l.division, l.name",
+            "WHERE s.user_id = ? ORDER BY s.rowid DESC",  # most recently saved = preferred
             (user_id,),
         )
         return [_to_location(row) for row in rows]
@@ -213,6 +215,10 @@ class DatabaseRepository:
         )
 
     def set_threshold(self, profile_type: ProfileType, warning_aqi: int) -> None:
+        if (isinstance(warning_aqi, bool)
+                or not isinstance(warning_aqi, int)
+                or not 0 <= warning_aqi <= 500):
+            raise ValueError("warning_aqi must be an int between 0 and 500")
         self._execute(
             "INSERT INTO thresholds (profile_type, warning_aqi) VALUES (?, ?) "
             "ON CONFLICT (profile_type) DO UPDATE SET "
@@ -225,7 +231,10 @@ class DatabaseRepository:
             "SELECT warning_aqi FROM thresholds WHERE profile_type = ?",
             (profile_type.value,),
         )
-        return rows[0]["warning_aqi"] if rows else None
+        if not rows:
+            return None
+        value = rows[0]["warning_aqi"]
+        return value if isinstance(value, int) and 0 <= value <= 500 else None
 
     # -- OPT-01: editable advice rules ---------------------------------------
     def seed_advice_rule(self, aqi_category: str, profile_type: ProfileType,

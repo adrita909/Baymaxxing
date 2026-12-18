@@ -26,6 +26,9 @@ CATEGORY_COLOURS = {
 
 
 def category_for(aqi: int) -> str:
+    if isinstance(aqi, bool) or not isinstance(aqi, (int, float)) \
+            or aqi != aqi or aqi < 0:
+        raise ValueError("AQI must be a non-negative number")
     for limit, name in CATEGORY_LIMITS:
         if aqi <= limit:
             return name

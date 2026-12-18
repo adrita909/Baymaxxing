@@ -30,6 +30,7 @@ class ProfileScreen(QWidget):
         self._translator = Translator()
         self._language = "en"
         self._message: tuple[str, object, bool] | None = None
+        self._dirty = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -42,6 +43,7 @@ class ProfileScreen(QWidget):
         self.message_label = QLabel("")
         self.message_label.setObjectName("messageLabel")
         self.message_label.setWordWrap(True)
+        self.message_label.setText('')
         self.message_label.hide()
         layout.addWidget(self.message_label)
 
@@ -68,6 +70,8 @@ class ProfileScreen(QWidget):
         self.note_label.setWordWrap(True)
         layout.addWidget(self.note_label)
         layout.addStretch(1)
+        self.profile_combo.activated.connect(
+            lambda _i: setattr(self, '_dirty', True))
 
     def _t(self, key: str, **values) -> str:
         return self._translator.text(key, self._language, **values)
@@ -126,6 +130,13 @@ class ProfileScreen(QWidget):
         if self._message is not None:
             self._render_message()
 
+    def reset_transient(self) -> None:
+        self._message = None
+        self.message_label.setText('')
+        self.message_label.hide()
+        self._dirty = False
+        self.profile_combo.setCurrentIndex(0)
+
     def refresh(self) -> None:
         user = self._auth.current_user
         if user is None:
@@ -140,9 +151,10 @@ class ProfileScreen(QWidget):
             self.delete_button.setEnabled(False)
         else:
             self.current_label.setText(self._profile_text(profile.profile_type))
-            index = self.profile_combo.findData(profile.profile_type)
-            if index >= 0:
-                self.profile_combo.setCurrentIndex(index)
+            if not self._dirty:
+                index = self.profile_combo.findData(profile.profile_type)
+                if index >= 0:
+                    self.profile_combo.setCurrentIndex(index)
             self.delete_button.setEnabled(True)
 
     def _do_save(self) -> None:
@@ -153,6 +165,7 @@ class ProfileScreen(QWidget):
         except ProfileError as error:
             self._show(str(error), is_error=True)
             return
+        self._dirty = False
         self.refresh()
         self._show_key("profile.saved", profile=profile.profile_type)
 
@@ -162,5 +175,6 @@ class ProfileScreen(QWidget):
         except ProfileError as error:
             self._show(str(error), is_error=True)
             return
+        self._dirty = False
         self.refresh()
         self._show_key("profile.deleted" if removed else "profile.none_to_delete")

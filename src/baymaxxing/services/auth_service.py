@@ -20,7 +20,10 @@ from .admin_service import admin_emails_from_env
 # TC-08 / TC-09 / TC-16 all describe the same behaviour.
 NAME_MAX_LENGTH = 100
 PASSWORD_MIN_LENGTH = 8
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
 
 # scrypt work factors (OWASP-recommended interactive-login parameters).
 _SCRYPT_N = 2**14
@@ -78,7 +81,8 @@ def _clean_name(name: str) -> str:
 
 def _clean_email(email: str) -> str:
     email = (email or "").strip().lower()
-    if not _EMAIL_RE.match(email):
+    if ".." in email or not _EMAIL_RE.match(email) \
+            or len(email.rsplit(".", 1)[-1]) < 2:
         raise AuthError("Please enter a valid email address.")
     return email
 

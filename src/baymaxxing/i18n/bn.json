@@ -86,7 +86,7 @@
   "dashboard.notice_partial": "এই স্থানের জন্য কিছু দূষকের মান পাওয়া যাচ্ছে না।",
   "dashboard.notice_stale": "সর্বশেষ পাওয়া রিডিং দেখানো হচ্ছে - এটি পুরনো হতে পারে।",
   "dashboard.notice_unavailable": "এই মুহূর্তে AQI তথ্য পাওয়া যাচ্ছে না। অনুগ্রহ করে রিফ্রেশ চেষ্টা করুন।",
-  "dashboard.last_updated": "সর্বশেষ হালনাগাদ: {time}",
+  "dashboard.last_updated": "সর্বশেষ হালনাগাদ: {time} (এশিয়া/ঢাকা)",
   "dashboard.source": "উৎস: Open-Meteo.com (CC BY 4.0) থেকে বাতাসের মানের তথ্য, Copernicus Atmosphere Monitoring Service",
   "locations.all_by_division": "<b>বিভাগ অনুযায়ী সব স্থান</b>",
   "locations.saved_title": "<b>সংরক্ষিত স্থান</b>",

@@ -86,7 +86,7 @@
   "dashboard.notice_partial": "Some pollutant values are unavailable for this location.",
   "dashboard.notice_stale": "Showing the last available reading - it may be out of date.",
   "dashboard.notice_unavailable": "AQI data is unavailable right now. Please try Refresh.",
-  "dashboard.last_updated": "Last updated: {time}",
+  "dashboard.last_updated": "Last updated: {time} (Asia/Dhaka)",
   "dashboard.source": "Source: {source}",
   "locations.all_by_division": "<b>All locations by division</b>",
   "locations.saved_title": "<b>Saved locations</b>",

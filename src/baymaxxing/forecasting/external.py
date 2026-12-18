@@ -30,4 +30,14 @@ class ExternalForecastStrategy(ForecastStrategy):
             raise ForecastUnavailableError(str(error)) from error
         if forecast is None or not forecast.points:
             raise ForecastUnavailableError(location.name)
-        return forecast
+        if forecast.location_id != location.location_id:
+            raise ForecastUnavailableError(location.name)
+        from dataclasses import replace
+        points = [
+            replace(point, aqi=min(point.aqi, 500))
+            for point in forecast.points
+            if point.aqi is not None and point.aqi >= 0
+        ]
+        if not points:
+            raise ForecastUnavailableError(location.name)
+        return replace(forecast, points=points)
