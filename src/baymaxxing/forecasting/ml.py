@@ -28,6 +28,7 @@ METHOD = "ml"
 HORIZON_HOURS = 24
 MIN_SAMPLES = 50
 MAX_AQI = 500
+MAX_HISTORY_AGE = timedelta(hours=48)
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,21 @@ class MLForecastStrategy(ForecastStrategy):
             import sklearn  # noqa: F401
         except ImportError:
             return False
-        return len(build_dataset(self._records(location))) >= MIN_SAMPLES
+        records = self._records(location)
+        cleaned = clean_readings(records)
+        if not cleaned:
+            return False
+        # S4-07 regression fix: never present a forecast anchored to
+        # stale history as the next 24 hours.
+        now = self._clock()
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        last = cleaned[-1][0]
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        if now - last > MAX_HISTORY_AGE:
+            return False
+        return len(build_dataset(records)) >= MIN_SAMPLES
 
     def predict(self, location: Location) -> Forecast:
         records = self._records(location)

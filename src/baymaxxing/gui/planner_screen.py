@@ -87,8 +87,16 @@ class PlannerScreen(QWidget):
         return list(self._windows)
 
     def set_location(self, location) -> None:
-        if location is not None:
-            self.location = location
+        if location is None:
+            return
+        # S4-07 regression fix: windows from the previous location must
+        # not be shown under the new location's name.
+        if getattr(self.location, "location_id", None) != location.location_id:
+            self._forecast = None
+            self._windows = []
+            self._loaded_once = False
+        self.location = location
+        self._render()
 
     def set_language(self, language: str) -> None:
         self._language = normalize_language(language)

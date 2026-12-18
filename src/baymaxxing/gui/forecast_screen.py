@@ -76,28 +76,77 @@ class ForecastChart(QWidget):
         self._points: list = []
         self._canvas = None
         self._figure = None
+        self._matplotlib_failed = False
+        self._matplotlib_active = False
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        # The Matplotlib canvas is created lazily on the first non-empty
+        # data set. Eagerly creating (and rendering) one canvas per chart
+        # at window construction leaked renderer buffers across the many
+        # windows a test session creates and could exhaust memory on
+        # Windows (MemoryError in RendererAgg via tight_layout).
+
+    @property
+    def uses_matplotlib(self) -> bool:
+        return self._canvas is not None
+
+    def _ensure_canvas(self) -> bool:
+        if self._canvas is not None:
+            return True
+        if self._matplotlib_failed:
+            return False
         try:
             from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
             from matplotlib.figure import Figure
 
             self._figure = Figure(figsize=(7, 2.8), dpi=100)
             self._canvas = FigureCanvasQTAgg(self._figure)
-            layout = QVBoxLayout(self)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.addWidget(self._canvas)
+            self._layout.addWidget(self._canvas)
+            return True
         except Exception:  # matplotlib missing/broken: paint bars ourselves
             self._canvas = None
+            self._figure = None
+            self._matplotlib_failed = True
+            return False
 
-    @property
-    def uses_matplotlib(self) -> bool:
-        return self._canvas is not None
+    def _disable_matplotlib(self) -> None:
+        """Drop the canvas/figure and fall back to Qt painting."""
+        if self._canvas is not None:
+            self._layout.removeWidget(self._canvas)
+            self._canvas.setParent(None)
+            self._canvas.deleteLater()
+        if self._figure is not None:
+            self._figure.clear()
+        self._canvas = None
+        self._figure = None
+        self._matplotlib_failed = True
+        self._matplotlib_active = False
 
     def set_points(self, points: list) -> None:
         self._points = list(points)
-        if self._canvas is not None:
-            self._draw_matplotlib()
-        else:
+        if not self._points:
+            # Nothing to draw: never allocate/render a renderer for an
+            # empty chart (this was the construction-time crash path).
+            self._matplotlib_active = False
+            if self._canvas is not None:
+                self._canvas.hide()
             self.update()
+            return
+        if self._ensure_canvas():
+            self._canvas.show()
+            try:
+                self._draw_matplotlib()
+                self._matplotlib_active = True
+                return
+            except Exception:
+                # Renderer allocation can fail under memory pressure;
+                # degrade to the Qt-painted bars instead of crashing.
+                self._disable_matplotlib()
+        self.update()
+
+    def closeEvent(self, event) -> None:
+        self._disable_matplotlib()
+        super().closeEvent(event)
 
     def _draw_matplotlib(self) -> None:
         figure = self._figure
@@ -118,7 +167,7 @@ class ForecastChart(QWidget):
         self._canvas.draw_idle()
 
     def paintEvent(self, event) -> None:  # fallback only (no Matplotlib)
-        if self._canvas is not None or not self._points:
+        if self._matplotlib_active or not self._points:
             return super().paintEvent(event)
         painter = QPainter(self)
         width, height = self.width(), self.height()
