@@ -4,6 +4,10 @@ from abc import ABC, abstractmethod
 from ..domain.models import Forecast, Location
 
 
+class ForecastUnavailableError(Exception):
+    pass
+
+
 class ForecastStrategy(ABC):
 
     @abstractmethod

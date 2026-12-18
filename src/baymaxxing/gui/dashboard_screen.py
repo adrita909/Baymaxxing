@@ -1,0 +1,244 @@
+"""S2-04 + S2-05: location selection and the AQI dashboard.
+
+Division/location selectors cover the 36 predefined locations
+(S2-04, FR-02); changing the selection asks AQIService for that
+location and the dashboard shows the colour-coded AQI, category,
+pollutants, timestamp and source (S2-05, FR-03). Missing values
+are shown as unavailable, never invented (S2-02).
+
+No network at construction: the first fetch happens when the
+screen is first shown, when the selection changes, or on Refresh.
+Tests inject a fake AQIService.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..domain.aqi_category import colours_for_category
+from ..domain.models import Location
+from ..providers.open_meteo import ATTRIBUTION
+from ..services.aqi_service import AQIService
+from ..services.aqi_status import AQIResult, DataStatus
+from ..services.location_service import LocationService
+
+POLLUTANT_LABELS = (
+    ("pm25", "PM2.5"),
+    ("pm10", "PM10"),
+    ("co", "CO"),
+    ("no2", "NO2"),
+    ("so2", "SO2"),
+    ("o3", "O3"),
+)
+UNIT = "µg/m³"  # Open-Meteo air-quality concentrations
+
+STATUS_NOTICES = {
+    DataStatus.FRESH: "",
+    DataStatus.PARTIAL: "Some pollutant values are unavailable for this location.",
+    DataStatus.STALE: "Showing the last available reading - it may be out of date.",
+    DataStatus.UNAVAILABLE: "AQI data is unavailable right now. Please try Refresh.",
+}
+
+
+class DashboardScreen(QWidget):
+    def __init__(
+        self,
+        location_service: LocationService,
+        aqi_service: AQIService,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._locations = location_service
+        self._aqi = aqi_service
+        self._by_division = location_service.by_division()
+        self._loaded_location_id: int | None = None
+        self._shown_once = False
+        self._current_aqi: int | None = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(32, 28, 32, 28)
+        layout.setSpacing(12)
+        heading = QLabel("Dashboard")
+        heading.setObjectName("screenTitle")
+        layout.addWidget(heading)
+
+        # ---- S2-04: division + location selector -------------------
+        selector = QHBoxLayout()
+        selector.addWidget(QLabel("Division"))
+        self.division_combo = QComboBox()
+        self.division_combo.addItems(list(self._by_division))
+        if "Dhaka" in self._by_division:
+            self.division_combo.setCurrentText("Dhaka")
+        selector.addWidget(self.division_combo)
+        selector.addWidget(QLabel("Location"))
+        self.location_combo = QComboBox()
+        selector.addWidget(self.location_combo, 1)
+        self.refresh_button = QPushButton("Refresh")
+        selector.addWidget(self.refresh_button)
+        layout.addLayout(selector)
+
+        # ---- S2-05: colour-coded AQI + category --------------------
+        self.aqi_card = QFrame()
+        self.aqi_card.setObjectName("aqiCard")
+        card_layout = QVBoxLayout(self.aqi_card)
+        self.location_label = QLabel("")
+        self.location_label.setObjectName("aqiLocation")
+        self.aqi_label = QLabel("--")
+        self.aqi_label.setObjectName("aqiValue")
+        self.category_label = QLabel("Select a location or press Refresh")
+        self.category_label.setObjectName("aqiCategory")
+        for widget in (self.location_label, self.aqi_label, self.category_label):
+            card_layout.addWidget(widget)
+        layout.addWidget(self.aqi_card)
+        self._paint_card(None)
+
+        self.notice_label = QLabel("")
+        self.notice_label.setObjectName("messageLabel")
+        self.notice_label.setWordWrap(True)
+        self.notice_label.hide()
+        layout.addWidget(self.notice_label)
+
+        # ---- pollutant panel ---------------------------------------
+        panel = QFrame()
+        panel.setObjectName("card")
+        grid = QGridLayout(panel)
+        self.pollutant_labels: dict[str, QLabel] = {}
+        for index, (field, label) in enumerate(POLLUTANT_LABELS):
+            row, column = divmod(index, 3)
+            cell = QVBoxLayout()
+            name = QLabel(f"<b>{label}</b>")
+            value = QLabel("—")
+            cell.addWidget(name)
+            cell.addWidget(value)
+            grid.addLayout(cell, row, column)
+            self.pollutant_labels[field] = value
+        layout.addWidget(panel)
+
+        self.timestamp_label = QLabel("")
+        layout.addWidget(self.timestamp_label)
+        self.source_label = QLabel(f"Source: {ATTRIBUTION}")
+        self.source_label.setWordWrap(True)
+        layout.addWidget(self.source_label)
+        layout.addStretch(1)
+
+        self._fill_locations(self.division_combo.currentText())
+        self.division_combo.currentTextChanged.connect(self._on_division_changed)
+        self.location_combo.currentIndexChanged.connect(self._on_location_changed)
+        self.refresh_button.clicked.connect(self.refresh)
+
+    # ---- selection (S2-04) -----------------------------------------
+    def _fill_locations(self, division: str) -> None:
+        self.location_combo.blockSignals(True)
+        self.location_combo.clear()
+        for location in self._by_division.get(division, []):
+            self.location_combo.addItem(location.name, location)
+        self.location_combo.blockSignals(False)
+
+    @property
+    def current_aqi(self) -> int | None:
+        """AQI from the last loaded reading, or None (never fetches).
+
+        S3-06: lets the advisory screen start from the dashboard value.
+        """
+        return self._current_aqi
+
+    def selected_location(self) -> Location | None:
+        return self.location_combo.currentData()
+
+    def set_selected_location(self, location_id: int, fetch: bool = True) -> bool:
+        """Select a location by id (e.g. from the Locations screen)."""
+        for division, locations in self._by_division.items():
+            for index, location in enumerate(locations):
+                if location.location_id == location_id:
+                    self.division_combo.blockSignals(True)
+                    self.division_combo.setCurrentText(division)
+                    self.division_combo.blockSignals(False)
+                    self._fill_locations(division)
+                    self.location_combo.blockSignals(True)
+                    self.location_combo.setCurrentIndex(index)
+                    self.location_combo.blockSignals(False)
+                    if fetch:
+                        self.refresh()
+                    return True
+        return False
+
+    def _on_division_changed(self, division: str) -> None:
+        self._fill_locations(division)
+        self.refresh()
+
+    def _on_location_changed(self, _index: int) -> None:
+        if self.selected_location() is not None:
+            self.refresh()
+
+    # ---- data (S2-05) ------------------------------------------------
+    def showEvent(self, event) -> None:  # first real show: lazy fetch
+        super().showEvent(event)
+        if not self._shown_once:
+            self._shown_once = True
+            QTimer.singleShot(0, self.refresh)
+
+    def refresh_if_stale(self) -> None:
+        """Refetch only if already shown and the selection changed."""
+        location = self.selected_location()
+        if (
+            self._shown_once
+            and location is not None
+            and location.location_id != self._loaded_location_id
+        ):
+            self.refresh()
+
+    def refresh(self) -> None:
+        location = self.selected_location()
+        if location is None:
+            return
+        try:
+            result = self._aqi.get_current(location)
+        except Exception:  # service should not raise, but never crash UI
+            result = AQIResult(DataStatus.UNAVAILABLE, message_key="aqi.unavailable")
+        self._loaded_location_id = location.location_id
+        self._show_result(location, result)
+
+    def _paint_card(self, category: str | None) -> None:
+        background, text = colours_for_category(category)
+        self.aqi_card.setStyleSheet(
+            f"#aqiCard {{ background: {background}; border-radius: 8px; }}"
+            f"#aqiCard QLabel {{ color: {text}; }}"
+        )
+
+    def _show_result(self, location: Location, result: AQIResult) -> None:
+        record = result.record
+        self._current_aqi = record.aqi if record is not None else None
+        self.location_label.setText(f"{location.name}, {location.division}")
+        if record is None or record.aqi is None:
+            self.aqi_label.setText("--")
+            self.category_label.setText("AQI unavailable")
+            self._paint_card(None)
+        else:
+            self.aqi_label.setText(str(record.aqi))
+            self.category_label.setText(result.category or "")
+            self._paint_card(result.category)
+        for field, _label in POLLUTANT_LABELS:
+            value = getattr(record, field) if record is not None else None
+            self.pollutant_labels[field].setText(
+                "—" if value is None else f"{value:g} {UNIT}"
+            )
+        if record is not None:
+            stamp = record.time.strftime("%Y-%m-%d %H:%M UTC")
+            self.timestamp_label.setText(f"Last updated: {stamp}")
+        else:
+            self.timestamp_label.setText("")
+        notice = STATUS_NOTICES.get(result.status, "")
+        self.notice_label.setText(notice)
+        self.notice_label.setProperty("error", result.status is DataStatus.UNAVAILABLE)
+        self.notice_label.style().unpolish(self.notice_label)
+        self.notice_label.style().polish(self.notice_label)
+        self.notice_label.setVisible(bool(notice))
