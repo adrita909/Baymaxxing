@@ -1,26 +1,22 @@
-"""Settings screen: S3-10 language switch + S4-01 account deletion.
+"""S4-01: Settings screen with confirmed account deletion.
 
 Deleting the account cascades in SQLite (foreign keys) to the health
 profile, diary entries and saved locations. The user must re-enter
 their password in the confirmation dialog before anything is deleted;
-a wrong password deletes nothing. The Bangla/English choice (S3-10)
-is emitted as ``language_changed``; MainWindow applies and persists
-it. Guests see a login prompt, never the
+a wrong password deletes nothing. Language settings belong to S3-10
+and are not duplicated here. Guests see a login prompt, never the
 delete controls.
 """
 from __future__ import annotations
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QFrame,
     QLabel,
-    QHBoxLayout,
     QLineEdit,
     QPushButton,
     QVBoxLayout,
@@ -28,7 +24,6 @@ from PySide6.QtWidgets import (
 )
 
 from ..services.auth_service import AuthError, AuthService
-from ..services.translator import Translator, normalize_language
 
 
 class DeleteAccountDialog(QDialog):
@@ -63,19 +58,14 @@ class DeleteAccountDialog(QDialog):
 
 
 class SettingsScreen(QWidget):
-    language_changed = Signal(str)
     def __init__(
         self,
         auth_service: AuthService,
         on_account_deleted: Optional[Callable[[], None]] = None,
         on_login_required: Optional[Callable[[], None]] = None,
-        translator: Translator | None = None,
-        language: str = "en",
         parent=None,
     ):
         super().__init__(parent)
-        self._translator = translator or Translator()
-        self._language = normalize_language(language)
         self._auth = auth_service
         self._on_account_deleted = on_account_deleted
         self._on_login_required = on_login_required
@@ -83,31 +73,9 @@ class SettingsScreen(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
         layout.setSpacing(12)
-        self.heading_label = QLabel("Settings")
-        self.heading_label.setObjectName("screenTitle")
-        layout.addWidget(self.heading_label)
-
-        # ---- S3-10: Bangla/English language switch ------------------
-        self.language_label = QLabel()
-        self.language_help_label = QLabel()
-        self.language_help_label.setWordWrap(True)
-        self.english_button = QPushButton()
-        self.bangla_button = QPushButton()
-        group = QButtonGroup(self)
-        group.setExclusive(True)
-        for button, code in ((self.english_button, "en"),
-                             (self.bangla_button, "bn")):
-            button.setCheckable(True)
-            group.addButton(button)
-            button.clicked.connect(
-                lambda _checked=False, c=code: self._choose_language(c))
-        language_buttons = QHBoxLayout()
-        language_buttons.addWidget(self.english_button)
-        language_buttons.addWidget(self.bangla_button)
-        language_buttons.addStretch(1)
-        layout.addWidget(self.language_label)
-        layout.addWidget(self.language_help_label)
-        layout.addLayout(language_buttons)
+        heading = QLabel("Settings")
+        heading.setObjectName("screenTitle")
+        layout.addWidget(heading)
 
         self.message_label = QLabel("")
         self.message_label.setObjectName("messageLabel")
@@ -136,28 +104,7 @@ class SettingsScreen(QWidget):
         note.setWordWrap(True)
         layout.addWidget(note)
         layout.addStretch(1)
-        self.set_language(self._language)
         self.refresh()
-
-    @property
-    def language(self) -> str:
-        return self._language
-
-    def _choose_language(self, language: str) -> None:
-        self.set_language(language)
-        self.language_changed.emit(self._language)
-
-    def set_language(self, language: str) -> None:
-        """Update language texts/selection without emitting."""
-        self._language = normalize_language(language)
-        t, lang = self._translator, self._language
-        self.heading_label.setText(t.text("settings.title", lang))
-        self.language_label.setText(t.text("settings.language", lang))
-        self.language_help_label.setText(t.text("settings.language_help", lang))
-        self.english_button.setText(t.text("settings.english", lang))
-        self.bangla_button.setText(t.text("settings.bangla", lang))
-        self.english_button.setChecked(lang == "en")
-        self.bangla_button.setChecked(lang == "bn")
 
     def _show(self, text: str, is_error: bool = False) -> None:
         self.message_label.setText(text)
