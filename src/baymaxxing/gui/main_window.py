@@ -4,10 +4,13 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from ..data.repository import DatabaseRepository
+from ..providers.open_meteo import OpenMeteoProvider
+from ..services.aqi_service import AQIService
 from ..services.auth_service import AuthError, AuthService
 from ..services.location_service import LocationService
 from ..services.profile_service import ProfileService
 from ..services.session import CurrentUser, Session
+from .dashboard_screen import DashboardScreen
 from .locations_screen import LocationsScreen
 from .login_page import LoginPage
 from .profile_screen import ProfileScreen
@@ -18,7 +21,8 @@ from .styles import STYLESHEET
 class MainWindow(QMainWindow):
     def __init__(self, session: Session | None = None,
                  auth_service: AuthService | None = None,
-                 db_path: str = "baymaxxing.db"):
+                 db_path: str = "baymaxxing.db",
+                 aqi_service: AQIService | None = None):
         super().__init__()
         self.setWindowTitle("Baymaxxing - AQI Tracking, Prediction and Health Advisory")
         self.resize(1100, 700)
@@ -40,6 +44,9 @@ class MainWindow(QMainWindow):
         self.profile_service = ProfileService(repository)
         self.location_service = LocationService(repository)
         self.location_service.seed_predefined()  # S2-09: 36 locations
+        # S2-04/S2-05: dashboard data; injectable so tests stay offline.
+        self.aqi_service = aqi_service or AQIService(
+            OpenMeteoProvider(), repository)
         self._pending_key = None  # private screen a guest asked for
         self._index_by_key = {}
         self._specs = {}
@@ -66,9 +73,12 @@ class MainWindow(QMainWindow):
         self.login_page.register_requested.connect(self._do_register)
         self.login_page.guest_requested.connect(self._continue_as_guest)
         self.profile_screen = ProfileScreen(self.profile_service, self.auth_service)
+        self.dashboard_screen = DashboardScreen(
+            self.location_service, self.aqi_service)
         self.locations_screen = LocationsScreen(
             self.location_service, self.auth_service,
             on_login_required=self._prompt_login_for_locations,
+            on_location_selected=self._select_dashboard_location,
         )
 
         self._populate()
@@ -111,6 +121,7 @@ class MainWindow(QMainWindow):
 
     def _populate(self):
         real_screens = {
+            "dashboard": self.dashboard_screen,  # S2-04 + S2-05
             "login": self.login_page,          # S2-03 page, S2-06 wiring
             "locations": self.locations_screen,  # S2-09
             "profile": self.profile_screen,      # S2-07
@@ -151,8 +162,14 @@ class MainWindow(QMainWindow):
     def current_key(self) -> str:
         return SCREENS[self.stack.currentIndex()].key
 
+    def _select_dashboard_location(self, location_id: int):
+        # Shared selection (S2-04): no fetch until dashboard is shown.
+        self.dashboard_screen.set_selected_location(location_id, fetch=False)
+
     def _refresh_screen(self, key: str):
-        if key == "profile":
+        if key == "dashboard":
+            self.dashboard_screen.refresh_if_stale()
+        elif key == "profile":
             self.profile_screen.refresh()
         elif key == "locations":
             self.locations_screen.refresh()

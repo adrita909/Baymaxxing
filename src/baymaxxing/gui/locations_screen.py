@@ -30,12 +30,14 @@ class LocationsScreen(QWidget):
         location_service: LocationService,
         auth_service: AuthService,
         on_login_required: Optional[Callable[[], None]] = None,
+        on_location_selected: Optional[Callable[[int], None]] = None,
         parent=None,
     ):
         super().__init__(parent)
         self._locations = location_service
         self._auth = auth_service
         self._on_login_required = on_login_required
+        self._on_location_selected = on_location_selected
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -75,6 +77,16 @@ class LocationsScreen(QWidget):
         columns.addWidget(saved_card, 1)
 
         layout.addLayout(columns, 1)
+        # S2-04: picking a location here also selects it on the dashboard.
+        self.location_list.currentItemChanged.connect(self._emit_selection)
+        self.saved_list.currentItemChanged.connect(self._emit_selection)
+
+    def _emit_selection(self, current, _previous) -> None:
+        if self._on_location_selected is None or current is None:
+            return
+        location_id = current.data(Qt.ItemDataRole.UserRole)
+        if location_id is not None:
+            self._on_location_selected(location_id)
 
     def _show(self, text: str, is_error: bool = False) -> None:
         self.message_label.setText(text)
