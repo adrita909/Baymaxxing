@@ -68,5 +68,10 @@
   "settings.other_note": "Saved locations and account deletion are handled by their own screens/cards.",
   "common.login_required_title": "Login required",
   "common.login_required_body": "This feature is for registered users. Please log in or register.\nYou can keep using AQI, forecast, advice and planner as a guest.",
-  "advisory.general_title": "General guidance"
+  "advisory.general_title": "General guidance",
+  "history.title": "AQI History",
+  "history.subtitle": "Hourly AQI history for the selected location, past 7 days (S3-11, FR-16).",
+  "history.empty": "No historical AQI records are available for this location yet. Press Refresh to load the past week.",
+  "history.records_shown": "{count} hourly records shown for {location}.",
+  "history.summary": "Average AQI {average}, minimum {minimum}, maximum {maximum}."
 }
