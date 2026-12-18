@@ -9,6 +9,7 @@ value; the value stays editable and no fetch is triggered here.
 """
 from __future__ import annotations
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -34,6 +35,11 @@ from ..services.translator import Translator, normalize_language
 
 
 class AdvisoryScreen(QWidget):
+    # Emitted when the user picks a language here, so MainWindow can
+    # apply it app-wide (previously this combo only changed this
+    # screen and desynced from the rest of the app).
+    language_changed = Signal(str)
+
     def __init__(
         self,
         advisory_service: HealthAdvisoryService,
@@ -47,6 +53,8 @@ class AdvisoryScreen(QWidget):
         self._auth = auth_service
         self._profiles = profile_service
         self._aqi_provider = aqi_provider
+        self._language = "en"
+        self._source_from_dashboard: bool | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -59,8 +67,7 @@ class AdvisoryScreen(QWidget):
         card = QFrame()
         card.setObjectName("card")
         form = QFormLayout(card)
-        form.setVerticalSpacing(14)
-        form.setHorizontalSpacing(18)
+        self._form = form
         self.aqi_spin = QSpinBox()
         self.aqi_spin.setRange(0, 500)
         self.aqi_spin.setValue(120)
@@ -85,7 +92,7 @@ class AdvisoryScreen(QWidget):
         layout.addWidget(self.source_label)
 
         self.advice_label = QLabel("")
-        self.advice_label.setObjectName("adviceText")
+        self.advice_label.setObjectName("card")
         self.advice_label.setWordWrap(True)
         layout.addWidget(self.advice_label)
         # S3-05: general guidance for everyone, below profile advice.
@@ -93,34 +100,63 @@ class AdvisoryScreen(QWidget):
         self.general_title_label.setObjectName("screenTitle")
         layout.addWidget(self.general_title_label)
         self.general_label = QLabel("")
-        self.general_label.setObjectName("generalText")
+        self.general_label.setObjectName("card")
         self.general_label.setWordWrap(True)
         layout.addWidget(self.general_label)
         layout.addStretch(1)
+        self.language_combo.currentIndexChanged.connect(
+            self._on_language_combo_changed)
         self.refresh()
 
-    def set_language(self, language: str) -> None:
+    def _t(self, key: str, **values) -> str:
+        return self._translator.text(key, self._language, **values)
+
+    def _on_language_combo_changed(self, _index: int) -> None:
+        language = self.language_combo.currentData()
+        if language and normalize_language(language) != self._language:
+            self.set_language(language)
+            self.language_changed.emit(self._language)
+
+    def set_language(self, language: str, translator=None) -> None:
         """S3-10: follow the app-wide Bangla/English choice."""
-        lang = normalize_language(language)
+        if translator is not None:
+            self._translator = translator
+        self._language = normalize_language(language)
+        lang = self._language
         index = self.language_combo.findData(lang)
         if index >= 0:
+            self.language_combo.blockSignals(True)
             self.language_combo.setCurrentIndex(index)
-        self.heading_label.setText(self._translator.text("advisory.title", lang))
-        self.general_title_label.setText(
-            self._translator.text("advisory.general_title", lang))
+            self.language_combo.blockSignals(False)
+        self.heading_label.setText(self._t("advisory.title"))
+        self.general_title_label.setText(self._t("advisory.general_title"))
+        for field, key in ((self.aqi_spin, "advisory.aqi_label"),
+                           (self.profile_combo, "advisory.profile"),
+                           (self.language_combo, "settings.language")):
+            label = self._form.labelForField(field)
+            if label is not None:
+                label.setText(self._t(key))
+        for index in range(self.profile_combo.count()):
+            profile_type = self.profile_combo.itemData(index)
+            self.profile_combo.setItemText(
+                index, self._t(f"profile_type.{profile_type.value}"))
+        self.advise_button.setText(self._t("advisory.get_advice"))
+        self._render_source()
         self._do_advise()
+
+    def _render_source(self) -> None:
+        if self._source_from_dashboard is None:
+            return
+        self.source_label.setText(self._t(
+            "advisory.source_dashboard" if self._source_from_dashboard
+            else "advisory.source_enter"))
 
     def refresh(self) -> None:
         current_aqi = self._aqi_provider() if self._aqi_provider else None
+        self._source_from_dashboard = current_aqi is not None
         if current_aqi is not None:
             self.aqi_spin.setValue(current_aqi)
-            self.source_label.setText(
-                "AQI value taken from the dashboard's current reading; "
-                "edit it to check advice for another value.")
-        else:
-            self.source_label.setText(
-                "Enter an AQI value, or open the Dashboard first to use "
-                "its current reading.")
+        self._render_source()
         profile_type = self._profiles.profile_type_for(self._auth.current_user)
         index = self.profile_combo.findData(profile_type)
         if index >= 0:
@@ -135,7 +171,8 @@ class AdvisoryScreen(QWidget):
                 self.language_combo.currentData(),
             )
         except AdvisoryError as error:
-            text = str(error)
+            text = self._translator.error_text(
+                str(error), self.language_combo.currentData())
         self.advice_label.setText(text)
         # S3-05 general guidance follows the same language choice.
         language = self.language_combo.currentData()
@@ -147,4 +184,5 @@ class AdvisoryScreen(QWidget):
             lines.append(general.disclaimer)
             self.general_label.setText("\n".join(lines))
         except AdvisoryError as error:
-            self.general_label.setText(str(error))
+            self.general_label.setText(
+                self._translator.error_text(str(error), language))

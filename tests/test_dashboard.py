@@ -131,7 +131,8 @@ def test_guest_opens_dashboard_and_locations_selection_syncs():
     repo = DatabaseRepository(":memory:")
     repo.initialise_schema()
     fake = FakeAQIService()
-    window = MainWindow(auth_service=AuthService(repo), aqi_service=fake)
+    window = MainWindow(auth_service=AuthService(repo), aqi_service=fake,
+                        language="en", language_store={})
     assert window.current_key() == "dashboard"  # guest, no login needed
     assert fake.calls == []  # construction/navigation did no fetch
     window.navigate_to("locations")

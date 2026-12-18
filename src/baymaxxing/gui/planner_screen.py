@@ -98,7 +98,9 @@ class PlannerScreen(QWidget):
         self.location = location
         self._render()
 
-    def set_language(self, language: str) -> None:
+    def set_language(self, language: str, translator=None) -> None:
+        if translator is not None:
+            self._translator = translator
         self._language = normalize_language(language)
         t, lang = self._translator, self._language
         self.title_label.setText(t.text("planner.title", lang))
@@ -128,15 +130,15 @@ class PlannerScreen(QWidget):
             self.status_label.setText(
                 f"{t.text('planner.best_times', lang)} — {self.location.name}"
                 + (
-                    f" · {t.text('common.method', lang)}: {self._forecast.method}"
+                    f" · {t.text('common.method', lang)}: "
+                    f"{t.method_text(self._forecast.method, lang)}"
                     if self._forecast is not None
                     else ""
                 )
             )
             for window in self._windows:
-                category = t.text(
-                    f"category.{_CATEGORY_KEYS[category_for(round(window.average_aqi))]}", lang
-                )
+                category = t.category_text(
+                    category_for(round(window.average_aqi)), lang)
                 self.results_list.addItem(
                     t.text(
                         "planner.window",

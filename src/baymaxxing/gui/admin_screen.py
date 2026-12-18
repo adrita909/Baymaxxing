@@ -25,6 +25,7 @@ from ..services.admin_service import AdminError, AdminService
 from ..services.advisory_service import ADVICE_CATEGORIES
 from ..services.auth_service import AuthService
 from ..services.profile_service import PROFILE_LABELS
+from ..services.translator import Translator, normalize_language
 
 _HEADINGS = {"en": "Admin Panel", "bn": "অ্যাডমিন প্যানেল"}
 
@@ -36,6 +37,9 @@ class AdminScreen(QWidget):
         self._admin = admin_service
         self._auth = auth_service
         self._language = "en"
+        self._translator = Translator()
+        # (key, values) for the status line; ("", raw) for service errors
+        self._status: tuple[str, object] = ("", "")
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(32, 28, 32, 28)
@@ -57,10 +61,13 @@ class AdminScreen(QWidget):
         threshold_card = QFrame()
         threshold_card.setObjectName("card")
         threshold_layout = QVBoxLayout(threshold_card)
-        threshold_layout.addWidget(QLabel(
+        self.thresholds_title_label = QLabel(
             "<b>Warning thresholds</b> — AQI at/above which each profile "
-            "is warned (0–500)."))
+            "is warned (0–500).")
+        self.thresholds_title_label.setWordWrap(True)
+        threshold_layout.addWidget(self.thresholds_title_label)
         form = QFormLayout()
+        self._threshold_form = form
         self.threshold_spins: dict[ProfileType, QSpinBox] = {}
         for profile_type in ProfileType:
             spin = QSpinBox()
@@ -77,12 +84,18 @@ class AdminScreen(QWidget):
         rule_card = QFrame()
         rule_card.setObjectName("card")
         rule_layout = QVBoxLayout(rule_card)
-        rule_layout.addWidget(QLabel(
+        self.rules_title_label = QLabel(
             "<b>Advice rules</b> — text shown for an AQI category and "
-            "profile. The per-profile note is still added after it."))
+            "profile. The per-profile note is still added after it.")
+        self.rules_title_label.setWordWrap(True)
+        rule_layout.addWidget(self.rules_title_label)
         rule_form = QFormLayout()
+        self._rule_form = rule_form
         self.category_combo = QComboBox()
-        self.category_combo.addItems(list(ADVICE_CATEGORIES))
+        for category in ADVICE_CATEGORIES:
+            # Display text is translated; data keeps the English
+            # category name the service/DB use as the key.
+            self.category_combo.addItem(category, category)
         self.profile_combo = QComboBox()
         for profile_type in ProfileType:
             self.profile_combo.addItem(
@@ -125,26 +138,64 @@ class AdminScreen(QWidget):
                        self.reset_button):
             widget.setEnabled(enabled)
 
-    def set_language(self, language: str) -> None:
-        self._language = "bn" if language == "bn" else "en"
-        self.heading_label.setText(_HEADINGS[self._language])
+    def _t(self, key: str, **values) -> str:
+        return self._translator.text(key, self._language, **values)
+
+    def _set_status(self, key: str = "", raw: str = "", **values) -> None:
+        self._status = (key, values if key else raw)
+        self._render_status()
+
+    def _render_status(self) -> None:
+        key, values = self._status
+        self.status_label.setText(
+            self._t(key, **values) if key else
+            self._translator.error_text(str(values), self._language))
+
+    def set_language(self, language: str, translator=None) -> None:
+        """S3-10: translate every label/button/combo and the status
+        line without reloading (unsaved edits are kept)."""
+        if translator is not None:
+            self._translator = translator
+        self._language = normalize_language(language)
+        self.heading_label.setText(self._t("nav.admin"))
+        self.thresholds_title_label.setText(self._t("admin.thresholds_title"))
+        self.rules_title_label.setText(self._t("admin.rules_title"))
+        for profile_type, spin in self.threshold_spins.items():
+            label = self._threshold_form.labelForField(spin)
+            if label is not None:
+                label.setText(self._t(f"profile_type.{profile_type.value}"))
+        for field, key in ((self.category_combo, "admin.category"),
+                           (self.profile_combo, "admin.profile"),
+                           (self.message_en_edit, "admin.advice_en"),
+                           (self.message_bn_edit, "admin.advice_bn")):
+            label = self._rule_form.labelForField(field)
+            if label is not None:
+                label.setText(self._t(key))
+        for index in range(self.category_combo.count()):
+            self.category_combo.setItemText(
+                index, self._translator.category_text(
+                    self.category_combo.itemData(index), self._language))
+        for index in range(self.profile_combo.count()):
+            profile_type = self.profile_combo.itemData(index)
+            self.profile_combo.setItemText(
+                index, self._t(f"profile_type.{profile_type.value}"))
+        self.save_thresholds_button.setText(self._t("admin.save_thresholds"))
+        self.save_rule_button.setText(self._t("admin.save_rule"))
+        self.reset_button.setText(self._t("admin.reset"))
+        self._render_status()
 
     def refresh(self) -> None:
         user = self._user()
         if not self._admin.is_admin(user):
             self._set_controls_enabled(False)
-            self.status_label.setText(
-                "Admin accounts only. Log in as an admin to edit advice "
-                "rules and warning thresholds.")
+            self._set_status("admin.only")
             return
         self._set_controls_enabled(True)
-        self.status_label.setText(
-            f"Logged in as admin ({user.email}). Changes apply to the "
-            "health advisory immediately.")
+        self._set_status("admin.logged_in", email=user.email)
         try:
             thresholds = self._admin.thresholds(user)
         except AdminError as error:
-            self.status_label.setText(str(error))
+            self._set_status(raw=str(error))
             return
         for profile_type, spin in self.threshold_spins.items():
             spin.setValue(thresholds[profile_type])
@@ -153,7 +204,7 @@ class AdminScreen(QWidget):
     def _load_rule(self) -> None:
         if not self._admin.is_admin(self._user()):
             return
-        category = self.category_combo.currentText()
+        category = self.category_combo.currentData()
         profile_type = self.profile_combo.currentData()
         for rule in self._admin.advice_rules(self._user()):
             if (rule.aqi_category == category
@@ -169,28 +220,27 @@ class AdminScreen(QWidget):
                 self._admin.set_threshold(
                     self._user(), profile_type, spin.value())
         except AdminError as error:
-            self.status_label.setText(str(error))
+            self._set_status(raw=str(error))
             return
-        self.status_label.setText("Warning thresholds saved.")
+        self._set_status("admin.thresholds_saved")
 
     def _save_rule(self) -> None:
         try:
             self._admin.set_advice_rule(
-                self._user(), self.category_combo.currentText(),
+                self._user(), self.category_combo.currentData(),
                 self.profile_combo.currentData(),
                 self.message_en_edit.toPlainText(),
                 self.message_bn_edit.toPlainText())
         except AdminError as error:
-            self.status_label.setText(str(error))
+            self._set_status(raw=str(error))
             return
-        self.status_label.setText("Advice rule saved.")
+        self._set_status("admin.rule_saved")
 
     def _reset_defaults(self) -> None:
         try:
             self._admin.reset_defaults(self._user())
         except AdminError as error:
-            self.status_label.setText(str(error))
+            self._set_status(raw=str(error))
             return
         self.refresh()
-        self.status_label.setText(
-            "Thresholds and advice rules reset to defaults.")
+        self._set_status("admin.reset_done")

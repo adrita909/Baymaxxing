@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 
 from ..services.auth_service import AuthService
 from ..services.diary_service import ExposureDiaryService
+from ..services.translator import Translator, normalize_language
 
 
 class MinutesBarChart(QWidget):
@@ -17,7 +18,12 @@ class MinutesBarChart(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._per_day: list[dict] = []
+        self._no_data_text = "No data"
         self.setMinimumHeight(160)
+
+    def set_no_data_text(self, text: str) -> None:
+        self._no_data_text = text
+        self.update()
 
     def set_data(self, per_day: list[dict]) -> None:
         self._per_day = per_day
@@ -26,7 +32,8 @@ class MinutesBarChart(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         if not self._per_day:
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No data")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                             self._no_data_text)
             return
         max_minutes = max((day["total_minutes"] for day in self._per_day), default=0)
         slot = self.width() / len(self._per_day)
@@ -53,24 +60,28 @@ class MinutesBarChart(QWidget):
                 )
 
 
-def _summary_text(title: str, summary: dict) -> str:
+def _summary_text(title: str, summary: dict,
+                  translator: Translator | None = None,
+                  language: str = "en") -> str:
+    t = translator or Translator()
+    lang = normalize_language(language)
     if summary["entries"] == 0:
-        return f"<b>{title}</b><br>No exposure records in this period yet."
+        return f"<b>{title}</b><br>{t.text('summary.none', lang)}"
     by_activity = ", ".join(
-        f"{name}: {minutes} min"
+        t.text("summary.activity_minutes", lang,
+               activity=t.text(f"activity.{name}", lang), minutes=minutes)
         for name, minutes in summary["by_activity"].items() if minutes
     )
     aqi = (
-        f"Average AQI reference: {summary['average_aqi']}, "
-        f"highest: {summary['max_aqi']}."
+        t.text("summary.average_aqi", lang,
+               average=summary["average_aqi"], maximum=summary["max_aqi"])
         if summary["average_aqi"] is not None
-        else "No AQI reference recorded."
+        else t.text("summary.no_aqi", lang)
     )
-    return (
-        f"<b>{title}</b><br>"
-        f"{summary['entries']} record(s), {summary['total_minutes']} minutes total."
-        f"<br>By activity: {by_activity}.<br>{aqi}"
-    )
+    records = t.text("summary.records", lang, entries=summary["entries"],
+                     minutes=summary["total_minutes"])
+    activities = t.text("summary.by_activity", lang, activities=by_activity)
+    return f"<b>{title}</b><br>{records}<br>{activities}<br>{aqi}"
 
 
 class SummaryScreen(QWidget):
@@ -83,6 +94,10 @@ class SummaryScreen(QWidget):
         super().__init__(parent)
         self._diary = diary_service
         self._auth = auth_service
+        self._translator = Translator()
+        self._language = "en"
+        self._daily: dict | None = None
+        self._weekly: dict | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -105,30 +120,54 @@ class SummaryScreen(QWidget):
         chart_card = QFrame()
         chart_card.setObjectName("card")
         chart_layout = QVBoxLayout(chart_card)
-        chart_layout.addWidget(QLabel("<b>Minutes per day (last 7 days)</b>"))
+        self.chart_title_label = QLabel(
+            "<b>Minutes per day (last 7 days)</b>")
+        chart_layout.addWidget(self.chart_title_label)
         self.chart = MinutesBarChart()
         chart_layout.addWidget(self.chart)
         layout.addWidget(chart_card)
         layout.addStretch(1)
 
 
+    def _t(self, key: str, **values) -> str:
+        return self._translator.text(key, self._language, **values)
+
     def set_language(self, language: str, translator=None) -> None:
-        """S4-06 usability fix: heading follows Bangla/English choice."""
+        """S3-10: translate heading/chart and re-render the stored
+        summaries in the new language."""
         if translator is not None:
-            self.heading_label.setText(translator.text("nav.summary", language))
+            self._translator = translator
+        self._language = normalize_language(language)
+        self.heading_label.setText(self._t("nav.summary"))
+        self.chart_title_label.setText(self._t("summary.chart_title"))
+        self.chart.set_no_data_text(self._t("summary.no_data"))
+        self._render()
+
+    def _render(self) -> None:
+        if self._daily is None or self._weekly is None:
+            if self._auth.current_user is None:
+                self.daily_label.setText(self._t("summary.login_prompt"))
+                self.weekly_label.setText("")
+            return
+        daily, weekly = self._daily, self._weekly
+        self.daily_label.setText(_summary_text(
+            self._t("summary.today", date=daily["date"]), daily,
+            self._translator, self._language))
+        self.weekly_label.setText(_summary_text(
+            self._t("summary.last_7_days", start=weekly["week_start"],
+                    end=weekly["week_end"]),
+            weekly, self._translator, self._language))
 
     def refresh(self) -> None:
         user = self._auth.current_user
         if user is None:
-            self.daily_label.setText("Log in to see your exposure summary.")
-            self.weekly_label.setText("")
+            self._daily = self._weekly = None
+            self._render()
             self.chart.set_data([])
             return
         today = date.today()
-        daily = self._diary.daily_summary(user, today)
-        weekly = self._diary.weekly_summary(user, today - timedelta(days=6))
-        self.daily_label.setText(_summary_text(f"Today ({daily['date']})", daily))
-        self.weekly_label.setText(_summary_text(
-            f"Last 7 days ({weekly['week_start']} to {weekly['week_end']})", weekly
-        ))
-        self.chart.set_data(weekly["per_day"])
+        self._daily = self._diary.daily_summary(user, today)
+        self._weekly = self._diary.weekly_summary(
+            user, today - timedelta(days=6))
+        self._render()
+        self.chart.set_data(self._weekly["per_day"])
