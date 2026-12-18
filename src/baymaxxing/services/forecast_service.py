@@ -40,7 +40,10 @@ class ForecastService:
                         and not self._ml_validated(strategy, location):
                     continue
                 return strategy.predict(location)
-            except ForecastUnavailableError:
+            except Exception:
+                # S4-07 regression fix: a malformed provider payload or
+                # ML error must fall through to the next method, not
+                # abort the whole selector chain.
                 continue
         return None
 
