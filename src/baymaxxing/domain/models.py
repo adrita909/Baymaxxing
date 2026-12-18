@@ -42,6 +42,8 @@ class Location:
     location_id: int
     name: str
     division: str
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 @dataclass

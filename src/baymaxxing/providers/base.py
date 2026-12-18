@@ -4,6 +4,10 @@ from abc import ABC, abstractmethod
 from ..domain.models import AQIRecord, Forecast, Location
 
 
+class ProviderError(Exception):
+    pass
+
+
 class AQIProvider(ABC):
 
     @abstractmethod

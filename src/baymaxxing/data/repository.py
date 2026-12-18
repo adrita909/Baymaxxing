@@ -33,7 +33,9 @@ def _to_user(row: sqlite3.Row) -> User:
 
 
 def _to_location(row: sqlite3.Row) -> Location:
-    return Location(row["location_id"], row["name"], row["division"])
+    return Location(
+        row["location_id"], row["name"], row["division"], row["latitude"], row["longitude"]
+    )
 
 
 def _to_reading(row: sqlite3.Row) -> AQIRecord:
@@ -122,8 +124,20 @@ class DatabaseRepository:
             return None
         return HealthProfile(user_id, ProfileType(rows[0]["profile_type"]))
 
-    def add_location(self, name: str, division: str) -> Location:
-        self._execute("INSERT OR IGNORE INTO locations (name, division) VALUES (?, ?)", (name, division))
+    def add_location(
+        self,
+        name: str,
+        division: str,
+        latitude: float | None = None,
+        longitude: float | None = None,
+    ) -> Location:
+        self._execute(
+            "INSERT INTO locations (name, division, latitude, longitude) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (name, division) DO UPDATE SET "
+            "latitude = COALESCE(excluded.latitude, locations.latitude), "
+            "longitude = COALESCE(excluded.longitude, locations.longitude)",
+            (name, division, latitude, longitude),
+        )
         rows = self._query("SELECT * FROM locations WHERE name = ? AND division = ?", (name, division))
         return _to_location(rows[0])
 
