@@ -30,6 +30,7 @@ from .advisory_screen import AdvisoryScreen
 from .dashboard_screen import DashboardScreen
 from .diary_screen import DiaryScreen
 from .forecast_screen import ForecastProvider, ForecastScreen
+from .history_screen import HistoryScreen
 from .planner_screen import PlannerScreen
 from .locations_screen import LocationsScreen
 from .login_page import LoginPage
@@ -144,6 +145,10 @@ class MainWindow(QMainWindow):
             forecast_provider=forecast_provider)
         self.forecast_screen.forecast_loaded.connect(
             self.planner_screen.set_forecast)
+        # S3-11: historical AQI chart for the selected location.
+        self.history_screen = HistoryScreen(
+            self.translator, self.language, repository,
+            provider=OpenMeteoProvider())
         self.locations_screen = LocationsScreen(
             self.location_service, self.auth_service,
             on_login_required=self._prompt_login_for_locations,
@@ -203,6 +208,7 @@ class MainWindow(QMainWindow):
         self.advisory_screen.set_language(lang)
         self.forecast_screen.set_language(lang)
         self.planner_screen.set_language(lang)
+        self.history_screen.set_language(lang)
         self._refresh_session_ui()
 
     def _toggle_language(self) -> None:
@@ -240,6 +246,7 @@ class MainWindow(QMainWindow):
             "settings": self.settings_screen,    # S4-01
             "forecast": self.forecast_screen,    # S3-04
             "planner": self.planner_screen,      # S3-07
+            "history": self.history_screen,      # S3-11
         }
         for i, spec in enumerate(SCREENS):
             self._specs[spec.key] = spec
@@ -300,6 +307,9 @@ class MainWindow(QMainWindow):
             self.settings_screen.refresh()
         elif key == "forecast":
             self.forecast_screen.set_location(
+                self.dashboard_screen.selected_location())
+        elif key == "history":
+            self.history_screen.set_location(
                 self.dashboard_screen.selected_location())
         elif key == "planner":
             self.planner_screen.set_location(

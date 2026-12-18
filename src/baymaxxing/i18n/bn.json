@@ -68,5 +68,10 @@
   "settings.other_note": "সংরক্ষিত স্থান ও অ্যাকাউন্ট মুছে ফেলার কাজ তাদের নিজস্ব স্ক্রিন/কার্ডে রয়েছে।",
   "common.login_required_title": "লগইন প্রয়োজন",
   "common.login_required_body": "এই সুবিধা নিবন্ধিত ব্যবহারকারীদের জন্য। অনুগ্রহ করে লগইন বা নিবন্ধন করুন।\nঅতিথি হিসেবে আপনি AQI, পূর্বাভাস, পরামর্শ ও পরিকল্পনা ব্যবহার করতে পারবেন।",
-  "advisory.general_title": "সাধারণ নির্দেশনা"
+  "advisory.general_title": "সাধারণ নির্দেশনা",
+  "history.title": "AQI ইতিহাস",
+  "history.subtitle": "নির্বাচিত স্থানের গত ৭ দিনের ঘণ্টাভিত্তিক AQI ইতিহাস (S3-11, FR-16)।",
+  "history.empty": "এই স্থানের জন্য এখনও কোনো ঐতিহাসিক AQI রেকর্ড নেই। গত সপ্তাহ লোড করতে Refresh চাপুন।",
+  "history.records_shown": "{location}-এর জন্য {count}টি ঘণ্টাভিত্তিক রেকর্ড দেখানো হচ্ছে।",
+  "history.summary": "গড় AQI {average}, সর্বনিম্ন {minimum}, সর্বোচ্চ {maximum}।"
 }
