@@ -18,14 +18,16 @@ from ..forecasting.external import ExternalForecastStrategy
 from ..forecasting.ml import MLForecastStrategy
 from ..forecasting.statistical import StatisticalForecastStrategy
 from ..services.forecast_service import ForecastService
+from ..services.admin_service import AdminService
 from ..services.advisory_service import HealthAdvisoryService
 from ..services.aqi_service import AQIService
 from ..services.auth_service import AuthError, AuthService
 from ..services.diary_service import ExposureDiaryService
 from ..services.location_service import LocationService
 from ..services.profile_service import ProfileService
-from ..services.session import CurrentUser, Session
+from ..services.session import CurrentUser, Role, Session
 from ..services.translator import Translator, normalize_language
+from .admin_screen import AdminScreen
 from .advisory_screen import AdvisoryScreen
 from .dashboard_screen import DashboardScreen
 from .diary_screen import DiaryScreen
@@ -82,6 +84,7 @@ class MainWindow(QMainWindow):
             OpenMeteoProvider(), repository)
         # Sprint 3 (S3-06/08/09): same shared repository.
         self.advisory_service = HealthAdvisoryService(repository=repository)
+        self.admin_service = AdminService(repository)  # OPT-01
         self.diary_service = ExposureDiaryService(repository)
         self._pending_key = None  # private screen a guest asked for
         self._index_by_key = {}
@@ -149,6 +152,8 @@ class MainWindow(QMainWindow):
         self.history_screen = HistoryScreen(
             self.translator, self.language, repository,
             provider=OpenMeteoProvider())
+        self.admin_screen = AdminScreen(
+            self.admin_service, self.auth_service)  # OPT-01
         self.locations_screen = LocationsScreen(
             self.location_service, self.auth_service,
             on_login_required=self._prompt_login_for_locations,
@@ -159,8 +164,7 @@ class MainWindow(QMainWindow):
         self.sidebar.currentRowChanged.connect(self._on_row_changed)
         self.session.subscribe(lambda _s: self._refresh_session_ui())
         if self.auth_service.current_user is not None and self.session.is_guest:
-            user = self.auth_service.current_user
-            self.session.login(CurrentUser(user_id=user.user_id, name=user.name))
+            self.session.login(self._session_user(self.auth_service.current_user))
         self.set_language(self.language, persist=False)
         self._refresh_session_ui()
         self.navigate_to("dashboard")
@@ -206,6 +210,7 @@ class MainWindow(QMainWindow):
                 item.setText(label)
         self.settings_screen.set_language(lang)
         self.advisory_screen.set_language(lang)
+        self.admin_screen.set_language(lang)
         self.forecast_screen.set_language(lang)
         self.planner_screen.set_language(lang)
         self.history_screen.set_language(lang)
@@ -250,6 +255,7 @@ class MainWindow(QMainWindow):
             "forecast": self.forecast_screen,    # S3-04
             "planner": self.planner_screen,      # S3-07
             "history": self.history_screen,      # S3-11
+            "admin": self.admin_screen,          # OPT-01
         }
         for i, spec in enumerate(SCREENS):
             self._specs[spec.key] = spec
@@ -274,6 +280,13 @@ class MainWindow(QMainWindow):
                 self.translator.text("common.login_required_title", self.language),
                 self.translator.text("common.login_required_body", self.language))
             key = "login"
+            spec = self._specs[key]
+        elif key == "admin" and not self._is_admin():
+            # OPT-01: registered is not enough; admin role required.
+            QMessageBox.warning(
+                self, "Admin Panel",
+                "Only admin accounts can open the admin panel.")
+            key = "dashboard"
             spec = self._specs[key]
         row = self._index_by_key[key]
         # Keep sidebar and stack in step without re-entering navigate_to.
@@ -308,6 +321,8 @@ class MainWindow(QMainWindow):
             self.summary_screen.refresh()
         elif key == "settings":
             self.settings_screen.refresh()
+        elif key == "admin":
+            self.admin_screen.refresh()
         elif key == "forecast":
             self.forecast_screen.set_location(
                 self.dashboard_screen.selected_location())
@@ -322,11 +337,21 @@ class MainWindow(QMainWindow):
                     self.forecast_screen.forecast)
 
     # ---- auth (S2-06) wired into the S2-03 session ------------------------
+    def _session_user(self, user) -> CurrentUser:
+        # OPT-01: carry the admin role into the UI session.
+        role = Role.ADMIN if self.admin_service.is_admin(user) else Role.USER
+        return CurrentUser(user_id=user.user_id, name=user.name, role=role)
+
+    def _is_admin(self) -> bool:
+        return (self.session.user is not None
+                and self.session.user.role is Role.ADMIN) or \
+            self.admin_service.is_admin(self.auth_service.current_user)
+
     def _auth_succeeded(self, user):
         self.login_page.show_error("")
         self.login_page.password.clear()
         self.login_page.confirm.clear()
-        self.session.login(CurrentUser(user_id=user.user_id, name=user.name))
+        self.session.login(self._session_user(user))
         target, self._pending_key = self._pending_key or "dashboard", None
         self.navigate_to(target)
         self.statusBar().showMessage(f"Logged in as {user.name}", 5000)
@@ -401,6 +426,11 @@ class MainWindow(QMainWindow):
             self.diary_screen.refresh()
             self.summary_screen.refresh()
             self.settings_screen.refresh()
+            self.admin_screen.refresh()
+        # OPT-01: the Admin Panel entry is only shown to admins.
+        if "admin" in self._index_by_key:
+            self.sidebar.item(self._index_by_key["admin"]).setHidden(
+                not self._is_admin())
 
     def closeEvent(self, event):
         if self._repository is not None:

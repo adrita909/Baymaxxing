@@ -69,6 +69,8 @@ SCREENS: List[ScreenSpec] = [
                ["Profile selection (7 profiles)", "Preferences and saved settings"]),
     ScreenSpec("settings", "Settings", False, "S3-10 / S4-01",
                ["Language selection", "Saved locations", "Account deletion"]),
+    ScreenSpec("admin", "Admin Panel", True, "OPT-01",
+               ["Edit advice rules", "Edit warning thresholds (admin only)"]),
     ScreenSpec("login", "Login / Register", False, "S2-06",
                ["Account creation", "Login", "Validation messages"]),
 ]
