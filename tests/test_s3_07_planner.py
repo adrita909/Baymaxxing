@@ -50,7 +50,7 @@ def test_planner_screen_shares_forecast_and_limitations():
     forecast = make_forecast([50 + i for i in range(24)])
     window = MainWindow(auth_service=AuthService(repo), language="en",
                         language_store={},
-                        forecast_provider=lambda _loc: forecast)
+                        forecast_provider=lambda loc: Forecast(loc.location_id, forecast.created_at, forecast.method, forecast.points))
     window.navigate_to("forecast")
     window.forecast_screen.refresh()
     window.navigate_to("planner")

@@ -12,6 +12,9 @@ Tests inject a fake AQIService.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QComboBox,
@@ -30,6 +33,7 @@ from ..providers.open_meteo import ATTRIBUTION
 from ..services.aqi_service import AQIService
 from ..services.aqi_status import AQIResult, DataStatus
 from ..services.location_service import LocationService
+from ..services.translator import Translator, normalize_language
 
 POLLUTANT_LABELS = (
     ("pm25", "PM2.5"),
@@ -47,6 +51,11 @@ STATUS_NOTICES = {
     DataStatus.STALE: "Showing the last available reading - it may be out of date.",
     DataStatus.UNAVAILABLE: "AQI data is unavailable right now. Please try Refresh.",
 }
+_NOTICE_KEYS = {
+    DataStatus.PARTIAL: "dashboard.notice_partial",
+    DataStatus.STALE: "dashboard.notice_stale",
+    DataStatus.UNAVAILABLE: "dashboard.notice_unavailable",
+}
 
 
 class DashboardScreen(QWidget):
@@ -63,6 +72,10 @@ class DashboardScreen(QWidget):
         self._loaded_location_id: int | None = None
         self._shown_once = False
         self._current_aqi: int | None = None
+        self._translator = Translator()
+        self._language = "en"
+        self._last_location: Location | None = None
+        self._last_result: AQIResult | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 28)
@@ -74,13 +87,15 @@ class DashboardScreen(QWidget):
 
         # ---- S2-04: division + location selector -------------------
         selector = QHBoxLayout()
-        selector.addWidget(QLabel("Division"))
+        self.division_label = QLabel("Division")
+        selector.addWidget(self.division_label)
         self.division_combo = QComboBox()
         self.division_combo.addItems(list(self._by_division))
         if "Dhaka" in self._by_division:
             self.division_combo.setCurrentText("Dhaka")
         selector.addWidget(self.division_combo)
-        selector.addWidget(QLabel("Location"))
+        self.location_field_label = QLabel("Location")
+        selector.addWidget(self.location_field_label)
         self.location_combo = QComboBox()
         selector.addWidget(self.location_combo, 1)
         self.refresh_button = QPushButton("Refresh")
@@ -150,6 +165,10 @@ class DashboardScreen(QWidget):
 
         S3-06: lets the advisory screen start from the dashboard value.
         """
+        selected = self.selected_location()
+        if selected is None or self._last_location is None \
+                or selected.location_id != self._last_location.location_id:
+            return None
         return self._current_aqi
 
     def selected_location(self) -> Location | None:
@@ -188,20 +207,40 @@ class DashboardScreen(QWidget):
             QTimer.singleShot(0, self.refresh)
 
     def refresh_if_stale(self) -> None:
-        """Refetch only if already shown and the selection changed."""
+        """Refetch if selection changed or reading is >3h old."""
         location = self.selected_location()
-        if (
-            self._shown_once
-            and location is not None
-            and location.location_id != self._loaded_location_id
-        ):
+        if not self._shown_once or location is None:
+            return
+        record = self._last_result.record if self._last_result else None
+        aged = False
+        if record is not None:
+            moment = record.time
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            aged = datetime.now(timezone.utc) - moment > timedelta(hours=3)
+        if location.location_id != self._loaded_location_id or aged:
             self.refresh()
 
 
+    def _t(self, key: str, **values) -> str:
+        return self._translator.text(key, self._language, **values)
+
     def set_language(self, language: str, translator=None) -> None:
-        """S4-06 usability fix: heading follows Bangla/English choice."""
+        """S3-10: translate every label; re-render the last reading
+        from stored state so toggling never refetches."""
         if translator is not None:
-            self.heading_label.setText(translator.text("nav.dashboard", language))
+            self._translator = translator
+        self._language = normalize_language(language)
+        self.heading_label.setText(self._t("nav.dashboard"))
+        self.division_label.setText(self._t("dashboard.division"))
+        self.location_field_label.setText(self._t("common.location"))
+        self.refresh_button.setText(self._t("common.refresh"))
+        self.source_label.setText(
+            self._t("dashboard.source", source=ATTRIBUTION))
+        if self._last_location is not None and self._last_result is not None:
+            self._show_result(self._last_location, self._last_result)
+        else:
+            self.category_label.setText(self._t("dashboard.select_prompt"))
 
     def refresh(self) -> None:
         location = self.selected_location()
@@ -222,16 +261,19 @@ class DashboardScreen(QWidget):
         )
 
     def _show_result(self, location: Location, result: AQIResult) -> None:
+        self._last_location, self._last_result = location, result
         record = result.record
         self._current_aqi = record.aqi if record is not None else None
         self.location_label.setText(f"{location.name}, {location.division}")
         if record is None or record.aqi is None:
             self.aqi_label.setText("--")
-            self.category_label.setText("AQI unavailable")
+            self.category_label.setText(self._t("dashboard.aqi_unavailable"))
             self._paint_card(None)
         else:
             self.aqi_label.setText(str(record.aqi))
-            self.category_label.setText(result.category or "")
+            self.category_label.setText(
+                self._translator.category_text(result.category,
+                                               self._language))
             self._paint_card(result.category)
         for field, _label in POLLUTANT_LABELS:
             value = getattr(record, field) if record is not None else None
@@ -239,11 +281,17 @@ class DashboardScreen(QWidget):
                 "—" if value is None else f"{value:g} {UNIT}"
             )
         if record is not None:
-            stamp = record.time.strftime("%Y-%m-%d %H:%M UTC")
-            self.timestamp_label.setText(f"Last updated: {stamp}")
+            moment = record.time
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            stamp = moment.astimezone(
+                ZoneInfo("Asia/Dhaka")).strftime("%Y-%m-%d %H:%M")
+            self.timestamp_label.setText(
+                self._t("dashboard.last_updated", time=stamp))
         else:
             self.timestamp_label.setText("")
-        notice = STATUS_NOTICES.get(result.status, "")
+        notice_key = _NOTICE_KEYS.get(result.status)
+        notice = self._t(notice_key) if notice_key else "" 
         self.notice_label.setText(notice)
         self.notice_label.setProperty("error", result.status is DataStatus.UNAVAILABLE)
         self.notice_label.style().unpolish(self.notice_label)

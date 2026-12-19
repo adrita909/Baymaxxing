@@ -101,6 +101,21 @@ _PROFILE_NOTES: dict[ProfileType, tuple[str, str]] = {
         "AQI-এর দিনে ভালোভাবে ফিট করা মাস্ক বিবেচনা করুন।"),
 }
 
+# OPT-01: the advice_rules table is seeded with these defaults (one row
+# per AQI category x profile). An admin edit replaces the band advice
+# for that profile; the per-profile note above is still appended.
+ADVICE_CATEGORIES: tuple[str, ...] = tuple(band[1] for band in _BANDS)
+
+
+def default_advice_rule(category: str,
+                        profile_type: ProfileType) -> tuple[str, str]:
+    """Default (message_en, message_bn) for one category/profile."""
+    for _upper, name_en, _name_bn, advice_en, advice_bn in _BANDS:
+        if name_en == category:
+            return advice_en, advice_bn
+    raise AdvisoryError(f"Unknown AQI category: {category}")
+
+
 _PROFILE_LABELS_BN: dict[ProfileType, str] = {
     ProfileType.GENERAL: "সাধারণ",
     ProfileType.CHILD: "শিশু",
@@ -149,6 +164,11 @@ class HealthAdvisoryService:
         if repository is not None:
             for profile_type, warning_aqi in DEFAULT_THRESHOLDS.items():
                 repository.seed_threshold(profile_type, warning_aqi)
+            # OPT-01: seed advice rules (never overwrites admin edits).
+            for category in ADVICE_CATEGORIES:
+                for profile_type in ProfileType:
+                    en, bn = default_advice_rule(category, profile_type)
+                    repository.seed_advice_rule(category, profile_type, en, bn)
 
     def threshold_for(self, profile_type: ProfileType | str) -> int:
         profile_type = coerce_profile_type(profile_type)
@@ -178,6 +198,11 @@ class HealthAdvisoryService:
             if name_en == category_name:
                 category, advice = (name_bn, advice_bn) if bn else (name_en, advice_en)
                 break
+        # OPT-01: an admin-edited advice rule overrides the band text.
+        if self._repository is not None:
+            rule = self._repository.get_advice_rule(category_name, profile_type)
+            if rule is not None:
+                advice = rule[1] if bn else rule[0]
 
         label = _PROFILE_LABELS_BN[profile_type] if bn else PROFILE_LABELS[profile_type]
         lines = [
@@ -199,6 +224,18 @@ class HealthAdvisoryService:
             )
         lines.append(_DISCLAIMER[language])
         return "\n".join(lines)
+
+    def general_guidance(self, aqi: int, language: str = "en"):
+        """S3-05 guidance honouring an admin-edited General rule."""
+        result = general_advisory(aqi, language)
+        if self._repository is not None:
+            rule = self._repository.get_advice_rule(
+                category_for(_validate_aqi(aqi)), ProfileType.GENERAL)
+            if rule is not None:
+                from dataclasses import replace
+                bn = str(language).lower().startswith("bn")
+                result = replace(result, advice=rule[1] if bn else rule[0])
+        return result
 
 
 # S3-05: general (not profile-specific) guidance with local context.

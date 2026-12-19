@@ -29,6 +29,7 @@ class User:
     email: str
     password_hash: str
     language: str = "en"
+    role: str = "user"  # OPT-01: 'user' or 'admin' (schema CHECK)
 
 
 @dataclass

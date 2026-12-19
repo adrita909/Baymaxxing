@@ -69,9 +69,12 @@ verified from repository evidence and they are not claimed here.
 ### Optional scope
 
 OPT-01 (admin panel to manage advice and thresholds) appears in the
-architecture and use-case diagrams but not in the FR list. It is **not
-implemented** and remains excluded pending teacher confirmation, as the
-card itself requires.
+architecture and use-case diagrams but not in the FR list. The card
+says to confirm with the teacher and do it only if time allows; it has
+now been implemented on that basis: admin-role accounts (role column
+or `BAYMAXXING_ADMIN_EMAILS`) can edit `advice_rules` and warning
+`thresholds`, enforced in the service layer, with reset-to-defaults.
+Teacher confirmation is still worth recording.
 
 ## 2. Architecture
 
@@ -122,8 +125,8 @@ in `docs/trello/`. Feature PRs merge into `dev`, not `main`.
 | Sprint 3 — forecast, advice, diary | S3-01 dataset, S3-02 ML model, S3-03 selector, S3-04 forecast view, S3-05 general advisory, S3-06 profile advice, S3-07 planner, S3-08 diary, S3-09 summaries, S3-10 language, S3-11 historical chart | #25 (S3-06/08/09), #28 (S3-10, after a revert and re-merge), #29 (S3-04), #30 (S3-05), #32 (S3-07), #33 (S3-01), #34 (S3-02), #35 (S3-03), #36 (S3-11) |
 | Sprint 4 — deletion, tests, delivery | S4-01 delete account, S4-03 unit tests, S4-04 unit tests (#37); S2-10/S3-12/S4-05/S4-07/S4-08/S4-09 all-members integration, system testing, regression fixes, documentation and demo preparation are delivered with this set | #27 (S4-01 + S4-03) into `dev`; the same work also reached `main` via #26 (see §6) |
 
-Still open after this set: S4-02 test card, S4-06 usability testing,
-and optional OPT-01. S3-12 (module integration) is evidenced by the merged
+S4-02 (#38) and S4-06 (#39) have since merged, and optional OPT-01
+(admin panel) is implemented as described in §1. S3-12 (module integration) is evidenced by the merged
 feature PRs working together on `dev` and the system test results; its
 acceptance wording says "on main branch", which depends on the `dev` →
 `main` sync in §6.
@@ -176,7 +179,7 @@ sprint notes existed in `docs/` before it.
 - **Local accounts only.** Users, profiles, diary and saved locations live
   in one SQLite file on one machine; no server, sync or password recovery.
 - **Advice is non-diagnostic** general information, shown with a disclaimer.
-- **S4-02, S4-06, OPT-01 not done** — see §1. History backfill is
+- History backfill is
   manual (History Refresh per location), so ML/history can be sparse
   on a fresh database.
 

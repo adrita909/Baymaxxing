@@ -32,7 +32,7 @@ def make_window(**kwargs):
 def test_forecast_screen_shows_values_timestamps_and_method():
     forecast = make_forecast([60 + i for i in range(24)], method="Open-Meteo")
     window = make_window(language="en", language_store={},
-                         forecast_provider=lambda _loc: forecast)
+                         forecast_provider=lambda loc: Forecast(loc.location_id, forecast.created_at, forecast.method, forecast.points))
     window.navigate_to("forecast")
     window.forecast_screen.refresh()
     assert window.forecast_screen.table.rowCount() == 24

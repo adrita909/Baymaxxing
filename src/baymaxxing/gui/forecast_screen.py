@@ -249,12 +249,23 @@ class ForecastScreen(QWidget):
             self._forecast = None
             self._loaded_once = False
             self._render()
+        elif self._forecast is not None and self._forecast.points:
+            # Never present a wholly past forecast as next 24 hours.
+            last = max(p.time for p in self._forecast.points)
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+            if last < datetime.now(timezone.utc):
+                self._forecast = None
+                self._loaded_once = False
+                self._render()
 
     @property
     def forecast(self) -> Forecast | None:
         return self._forecast
 
-    def set_language(self, language: str) -> None:
+    def set_language(self, language: str, translator=None) -> None:
+        if translator is not None:
+            self._translator = translator
         self._language = normalize_language(language)
         t = self._translator
         lang = self._language
@@ -278,6 +289,12 @@ class ForecastScreen(QWidget):
         self.set_forecast(forecast)
 
     def set_forecast(self, forecast: Forecast | None) -> None:
+        if forecast is not None and \
+                forecast.location_id != self.location.location_id:
+            return  # other location's forecast: ignore, don't emit
+        if forecast is self._forecast and self._loaded_once:
+            self._render()
+            return
         self._forecast = forecast
         self._loaded_once = True
         self._render()
@@ -288,13 +305,13 @@ class ForecastScreen(QWidget):
         points = []
         if self._forecast is not None:
             points = sorted(
-                (p for p in self._forecast.points if p.aqi is not None and p.aqi >= 0),
+                (p for p in self._forecast.points if p.aqi is not None and 0 <= p.aqi <= 500),
                 key=lambda p: p.time,
             )[:24]
         self.chart.set_points(points)
         self.table.setRowCount(len(points))
         for row, point in enumerate(points):
-            category = t.text(f"category.{_CATEGORY_KEYS[category_for(point.aqi)]}", lang)
+            category = t.category_text(category_for(point.aqi), lang)
             for column, value in enumerate(
                 (format_time(point.time), str(point.aqi), category)
             ):
@@ -310,7 +327,8 @@ class ForecastScreen(QWidget):
                          time=format_time(self._forecast.created_at))
             )
             self.method_label.setText(
-                f"{t.text('common.method', lang)}: {self._forecast.method}"
+                f"{t.text('common.method', lang)}: "
+                f"{t.method_text(self._forecast.method, lang)}"
             )
         elif self._loaded_once:
             self.status_label.setText(t.text("forecast.unavailable", lang))

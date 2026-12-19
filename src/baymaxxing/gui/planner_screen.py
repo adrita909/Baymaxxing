@@ -96,9 +96,20 @@ class PlannerScreen(QWidget):
             self._windows = []
             self._loaded_once = False
         self.location = location
+        if self._forecast is not None and self._forecast.points:
+            from datetime import datetime, timezone
+            last = max(p.time for p in self._forecast.points)
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+            if last < datetime.now(timezone.utc):
+                self._forecast = None
+                self._windows = []
+                self._loaded_once = False
         self._render()
 
-    def set_language(self, language: str) -> None:
+    def set_language(self, language: str, translator=None) -> None:
+        if translator is not None:
+            self._translator = translator
         self._language = normalize_language(language)
         t, lang = self._translator, self._language
         self.title_label.setText(t.text("planner.title", lang))
@@ -115,6 +126,12 @@ class PlannerScreen(QWidget):
         self.set_forecast(forecast)
 
     def set_forecast(self, forecast: Forecast | None) -> None:
+        if forecast is not None and \
+                forecast.location_id != self.location.location_id:
+            return  # other location's forecast: ignore, don't emit
+        if forecast is self._forecast and self._loaded_once:
+            self._render()
+            return
         self._forecast = forecast
         self._loaded_once = True
         self._windows = self._planner.safer_windows(forecast)
@@ -128,15 +145,21 @@ class PlannerScreen(QWidget):
             self.status_label.setText(
                 f"{t.text('planner.best_times', lang)} — {self.location.name}"
                 + (
-                    f" · {t.text('common.method', lang)}: {self._forecast.method}"
+                    f" · {t.text('common.method', lang)}: "
+                    f"{t.method_text(self._forecast.method, lang)}"
                     if self._forecast is not None
                     else ""
                 )
+                + (
+                    " · " + t.text(
+                        "forecast.created_at", lang,
+                        time=format_time(self._forecast.created_at))
+                    if self._forecast is not None else ""
+                )
             )
             for window in self._windows:
-                category = t.text(
-                    f"category.{_CATEGORY_KEYS[category_for(round(window.average_aqi))]}", lang
-                )
+                category = t.category_text(
+                    category_for(round(window.average_aqi)), lang)
                 self.results_list.addItem(
                     t.text(
                         "planner.window",

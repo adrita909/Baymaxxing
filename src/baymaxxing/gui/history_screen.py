@@ -90,14 +90,17 @@ class HistoryScreen(QWidget):
         return list(self._records)
 
     def set_location(self, location: Location | None) -> None:
-        if location is not None and \
-                location.location_id != self.location.location_id:
+        if location is not None:
+            changed = location.location_id != self.location.location_id
             self.location = location
-            self._records = []
+            if changed:
+                self._records = []
             self._load_stored()
             self._render()
 
-    def set_language(self, language: str) -> None:
+    def set_language(self, language: str, translator=None) -> None:
+        if translator is not None:
+            self._translator = translator
         self.language = normalize_language(language)
         self._render()
 
@@ -105,20 +108,30 @@ class HistoryScreen(QWidget):
         since = datetime.now(timezone.utc) - timedelta(days=HISTORY_DAYS)
         records = self._repository.readings_since(
             self.location.location_id, since)
-        self._records = [r for r in records
-                         if r.aqi is not None and 0 <= r.aqi <= 500]
+        now = datetime.now(timezone.utc)
+        self._records = [
+            r for r in records
+            if r.aqi is not None and 0 <= r.aqi <= 500
+            and (r.time.replace(tzinfo=timezone.utc)
+                 if r.time.tzinfo is None else r.time) <= now]
 
     def refresh(self) -> None:
         """Show stored history; fetch and save the past week if empty."""
         self._load_stored()
-        if not self._records and self._provider is not None:
+        latest = max((r.time for r in self._records), default=None)
+        if latest is not None and latest.tzinfo is None:
+            latest = latest.replace(tzinfo=timezone.utc)
+        stale = latest is None or \
+            datetime.now(timezone.utc) - latest > timedelta(hours=6)
+        if stale and self._provider is not None:
             try:
                 fetched = self._provider.fetch_history(
                     self.location, HISTORY_DAYS)
-            except ProviderError:
+            except Exception:
                 fetched = []
             for record in fetched:
-                if record.aqi is not None:
+                if record.aqi is not None and \
+                        record.location_id == self.location.location_id:
                     self._repository.save_reading(record)
             self._load_stored()
         self._render()
@@ -152,8 +165,7 @@ class HistoryScreen(QWidget):
             [ForecastPoint(r.time, r.aqi) for r in self._records])
         self.table.setRowCount(len(self._records))
         for row, record in enumerate(reversed(self._records)):
-            category = t.text(
-                f"category.{_CATEGORY_KEYS[category_for(record.aqi)]}", lang)
+            category = t.category_text(category_for(record.aqi), lang)
             self.table.setItem(row, 0, QTableWidgetItem(format_time(record.time)))
             self.table.setItem(row, 1, QTableWidgetItem(str(record.aqi)))
             self.table.setItem(row, 2, QTableWidgetItem(category))

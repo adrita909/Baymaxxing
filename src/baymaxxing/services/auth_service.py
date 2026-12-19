@@ -14,12 +14,16 @@ import secrets
 
 from ..data.repository import DatabaseRepository, DuplicateEmailError
 from ..domain.models import User
+from .admin_service import admin_emails_from_env
 
 # Input-validation rules. Keep these in one place so the GUI messages and
 # TC-08 / TC-09 / TC-16 all describe the same behaviour.
 NAME_MAX_LENGTH = 100
 PASSWORD_MIN_LENGTH = 8
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
 
 # scrypt work factors (OWASP-recommended interactive-login parameters).
 _SCRYPT_N = 2**14
@@ -77,7 +81,8 @@ def _clean_name(name: str) -> str:
 
 def _clean_email(email: str) -> str:
     email = (email or "").strip().lower()
-    if not _EMAIL_RE.match(email):
+    if ".." in email or not _EMAIL_RE.match(email) \
+            or len(email.rsplit(".", 1)[-1]) < 2:
         raise AuthError("Please enter a valid email address.")
     return email
 
@@ -127,7 +132,11 @@ class AuthService:
         email = _clean_email(email)
         _validate_password(password, confirm_password)
         try:
-            user = self._repository.add_user(name, email, hash_password(password))
+            # OPT-01: an email listed in BAYMAXXING_ADMIN_EMAILS
+            # registers with the admin role (see admin_service).
+            role = "admin" if email in admin_emails_from_env() else "user"
+            user = self._repository.add_user(
+                name, email, hash_password(password), role=role)
         except DuplicateEmailError:
             raise AuthError(
                 "An account with this email already exists. Please log in."

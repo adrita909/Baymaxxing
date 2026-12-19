@@ -36,7 +36,10 @@ def test_guest_blocked_from_private_features(feature):
 def test_registered_user_can_use_everything():
     s = Session()
     s.login(USER)
-    assert all(s.can_access(f) for f in Feature)
+    # OPT-01: the admin panel additionally needs the admin role.
+    assert all(s.can_access(f) for f in Feature
+               if f is not Feature.ADMIN_PANEL)
+    assert not s.can_access(Feature.ADMIN_PANEL)
 
 
 def test_logout_and_continue_as_guest_return_to_guest():

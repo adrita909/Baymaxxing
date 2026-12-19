@@ -11,7 +11,7 @@ from baymaxxing.domain.models import ProfileType
 from baymaxxing.gui.main_window import MainWindow
 from baymaxxing.gui.screens import SCREENS
 from baymaxxing.services.auth_service import AuthService
-from baymaxxing.services.session import CurrentUser, Session
+from baymaxxing.services.session import CurrentUser, Role, Session
 
 app = QApplication.instance() or QApplication([])
 
@@ -22,9 +22,13 @@ def test_window_opens_on_dashboard():
 
 
 def test_every_screen_is_reachable():
-    session = Session()
-    session.login(CurrentUser(user_id=1, name="Test"))  # private screens need login
-    w = MainWindow(session)
+    repo = DatabaseRepository(":memory:")
+    repo.initialise_schema()
+    auth = AuthService(repo)
+    user = auth.register("Test", "test@example.com", "pass1234", "pass1234")
+    repo._execute("UPDATE users SET role='admin' WHERE user_id=?", (user.user_id,))
+    auth.login("test@example.com", "pass1234")
+    w = MainWindow(auth_service=auth, language_store={})
     for spec in SCREENS:
         w.navigate_to(spec.key)
         assert w.current_key() == spec.key
@@ -63,7 +67,10 @@ def test_continue_as_guest_returns_to_dashboard():
 def make_window():
     repo = DatabaseRepository(":memory:")
     repo.initialise_schema()
-    return MainWindow(auth_service=AuthService(repo))
+    # In-memory language store: the advisory language combo now syncs
+    # app-wide and persists, so tests must not share real QSettings.
+    return MainWindow(auth_service=AuthService(repo),
+                      language="en", language_store={})
 
 
 def register_via_page(w, name="Rawnak", email="r@example.com", password="passw0rd"):
@@ -186,6 +193,7 @@ def test_advisory_guest_general_then_saved_profile_applies():
 def test_advisory_starts_from_dashboard_aqi():
     w = make_window()
     w.dashboard_screen._current_aqi = 175  # as if a reading had loaded
+    w.dashboard_screen._last_location = w.dashboard_screen.selected_location()
     w.navigate_to("advisory")
     assert w.advisory_screen.aqi_spin.value() == 175
     assert "dashboard" in w.advisory_screen.source_label.text()

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ..services.translator import Translator, normalize_language
 from . import theme
 
 QSS = f"""
@@ -54,9 +55,15 @@ class LoginPage(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(QSS)
 
-        title = QLabel("Login / Register")
+        self._translator = Translator()
+        self._language = "en"
+        self._register_mode = False
+        self._error: tuple[str, str] = ("", "")  # (i18n key, raw text)
+        self.heading_label = QLabel("Login / Register")
+        title = self.heading_label
         title.setObjectName("PageTitle")
-        caption = QLabel("Trello S2-06 · FR-10")
+        self.caption_label = QLabel("Trello S2-06 · FR-10")
+        caption = self.caption_label
         caption.setObjectName("Caption")
 
         # --- card -------------------------------------------------
@@ -97,7 +104,9 @@ class LoginPage(QWidget):
         self.error_label = QLabel("")
         self.error_label.setObjectName("Error")
         self.error_label.setWordWrap(True)
-        hint = QLabel("Passwords are salted-hashed. Validation messages appear here.")
+        self.hint_label = QLabel(
+            "Passwords are salted-hashed. Validation messages appear here.")
+        hint = self.hint_label
         hint.setObjectName("Hint")
         hint.setWordWrap(True)
 
@@ -132,21 +141,64 @@ class LoginPage(QWidget):
         self.guest_btn.clicked.connect(self.guest_requested.emit)
         self._set_mode(register=False)
 
+    def _t(self, key: str, **values) -> str:
+        return self._translator.text(key, self._language, **values)
+
+    def set_language(self, language: str, translator=None) -> None:
+        """S3-10: translate title, tabs, placeholders and buttons."""
+        if translator is not None:
+            self._translator = translator
+        self._language = normalize_language(language)
+        self.heading_label.setText(self._t("nav.login"))
+        self.caption_label.setText(self._t("login.caption"))
+        self.login_tab.setText(self._t("common.login"))
+        self.register_tab.setText(self._t("login.register"))
+        self.name.setPlaceholderText(self._t("login.full_name"))
+        self.email.setPlaceholderText(self._t("login.email"))
+        self.password.setPlaceholderText(self._t("login.password"))
+        self.confirm.setPlaceholderText(self._t("login.confirm_password"))
+        self.submit_btn.setText(self._t(
+            "login.register" if self._register_mode else "common.login"))
+        self.guest_btn.setText(self._t("login.guest"))
+        self.hint_label.setText(self._t("login.hint"))
+        self._render_error()
+
+    def _render_error(self) -> None:
+        key, raw = self._error
+        self.error_label.setText(
+            self._t(key) if key else
+            self._translator.error_text(raw, self._language))
+
     def _set_mode(self, register: bool) -> None:
+        self._register_mode = register
         self.name.setVisible(register)
         self.confirm.setVisible(register)
-        self.submit_btn.setText("Register" if register else "Login")
+        self.submit_btn.setText(self._t(
+            "login.register" if register else "common.login"))
         self.show_error("")
 
     def _submit(self) -> None:
         if self.register_tab.isChecked():
             if self.password.text() != self.confirm.text():
-                self.show_error("Passwords do not match.")
+                self._error = ("login.passwords_mismatch", "")
+                self.clear_passwords()
+                self._render_error()
                 return
             self.register_requested.emit(
                 self.name.text(), self.email.text(), self.password.text())
         else:
             self.login_requested.emit(self.email.text(), self.password.text())
 
+    def clear_passwords(self) -> None:
+        self.password.clear()
+        self.confirm.clear()
+
+    def clear_all(self) -> None:
+        self.name.clear()
+        self.email.clear()
+        self.clear_passwords()
+        self.show_error("")
+
     def show_error(self, message: str) -> None:
-        self.error_label.setText(message)
+        self._error = ("", message)
+        self._render_error()

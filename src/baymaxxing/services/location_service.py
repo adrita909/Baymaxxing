@@ -90,6 +90,10 @@ class LocationService:
 
     def _checked_location(self, location: Location | int) -> Location:
         location_id = location.location_id if isinstance(location, Location) else location
+        if (not isinstance(location_id, int)
+                or isinstance(location_id, bool)
+                or not 0 < location_id <= 2**63 - 1):
+            raise LocationError("That location does not exist.")
         found = self._repository.get_location(location_id)
         if found is None:
             raise LocationError("That location does not exist.")
@@ -98,7 +102,11 @@ class LocationService:
     def save(self, user: User, location: Location | int) -> Location:
         _require_user(user)
         location = self._checked_location(location)
-        self._repository.save_location(user.user_id, location.location_id)
+        try:
+            self._repository.save_location(user.user_id, location.location_id)
+        except Exception:
+            raise LocationError(
+                "Please log in to save preferred locations.") from None
         return location
 
     def unsave(self, user: User, location: Location | int) -> Location:
